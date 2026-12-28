@@ -8,6 +8,7 @@ export interface PlayerRoundInput {
   playerName: string
   status: PlayerStatus
   rawPoints?: number
+  goingPairs?: boolean
   okeyThrown?: boolean
   doubleFinish?: boolean
   okeyBurnType?: OkeyBurnType
@@ -16,9 +17,14 @@ export interface PlayerRoundInput {
 
 const FAKE_OKEY_BASE = 10
 
+// Çifte giden ama bitemeyen oyuncunun elindeki puan, diğer çarpanlardan önce ikiye katlanır
+export function getHandPoints(rawPoints: number | undefined, goingPairs: boolean | undefined): number {
+  return (rawPoints ?? 0) * (goingPairs ? 2 : 1)
+}
+
 export function getFakeOkeyLoserMultiplier(okeyThrown: boolean, doubleFinish: boolean): number {
-  if (okeyThrown) return 20
   if (doubleFinish) return 40
+  if (okeyThrown) return 20
   return FAKE_OKEY_BASE
 }
 
@@ -92,9 +98,11 @@ export function calculatePlayerScore(
   settings: CezaliGameSettings = DEFAULT_SETTINGS,
   fakeOkey = false
 ): number {
+  const handPoints = getHandPoints(input.rawPoints, input.goingPairs)
+
   if (fakeOkey) {
     if (input.status === 'no_winner') {
-      return (input.rawPoints ?? 0) * FAKE_OKEY_BASE
+      return handPoints * FAKE_OKEY_BASE
     }
     if (input.status === 'winner') {
       return getFakeOkeyWinnerScore(okeyThrown, doubleFinish)
@@ -103,14 +111,14 @@ export function calculatePlayerScore(
       return getFakeOkeyBurnPenalty(input.okeyBurnType ?? 'normal_win')
     }
     const fakeMultiplier = getFakeOkeyLoserMultiplier(okeyThrown, doubleFinish)
-    return (input.rawPoints ?? 0) * fakeMultiplier
+    return handPoints * fakeMultiplier
   }
 
   const baseMultiplier = settings.colorMultipliers[color]
   const bonus = settings.winnerBonus[color]
 
   if (input.status === 'no_winner') {
-    return (input.rawPoints ?? 0) * baseMultiplier
+    return handPoints * baseMultiplier
   }
 
   if (input.status === 'winner') {
@@ -123,7 +131,7 @@ export function calculatePlayerScore(
   }
 
   const loserMult = getLoserMultiplier(color, okeyThrown, doubleFinish, settings.colorMultipliers)
-  return (input.rawPoints ?? 0) * loserMult
+  return handPoints * loserMult
 }
 
 export function calculateAllScores(
@@ -139,6 +147,19 @@ export function calculateAllScores(
     scores[input.playerName] = calculatePlayerScore(input, color, okeyThrown, doubleFinish, settings, fakeOkey)
   }
   return scores
+}
+
+// Eşlide her oyuncunun puanı ayrı hesaplanır, yazboza eşlerin toplamı yazılır
+export function sumTeamScores(
+  teams: string[][],
+  playerScores: Record<string, number>
+): Record<string, number> {
+  return Object.fromEntries(
+    teams.map((team) => [
+      team.join(' & '),
+      team.reduce((sum, player) => sum + (playerScores[player] ?? 0), 0),
+    ])
+  )
 }
 
 export function reverseRawPoints(
@@ -255,55 +276,9 @@ export function calculateTotals(
   return totals
 }
 
-export function getLeader(totals: Record<string, number>): string | null {
-  const entries = Object.entries(totals)
-  if (entries.length === 0) return null
-  return entries.reduce((min, curr) => (curr[1] < min[1] ? curr : min))[0]
-}
-
 export function getRanking(totals: Record<string, number>): Array<{ name: string; total: number; rank: number }> {
   return Object.entries(totals)
     .map(([name, total]) => ({ name, total }))
     .sort((a, b) => a.total - b.total)
     .map((item, index) => ({ ...item, rank: index + 1 }))
-}
-
-export function getGameWinners(
-  playerTotals: Record<string, number>,
-  winnersCount: number
-): string[] {
-  const sorted = Object.entries(playerTotals).sort(([, a], [, b]) => a - b)
-  return sorted.slice(0, winnersCount).map(([name]) => name)
-}
-
-export function getPlayerRank(
-  playerName: string,
-  playerTotals: Record<string, number>
-): number {
-  const sorted = Object.entries(playerTotals).sort(([, a], [, b]) => a - b)
-  const index = sorted.findIndex(
-    ([name]) => name.toLowerCase() === playerName.toLowerCase()
-  )
-  return index === -1 ? sorted.length : index + 1
-}
-
-export function previewRoundScore(
-  input: PlayerRoundInput,
-  color: Color,
-  okeyThrown: boolean,
-  doubleFinish: boolean,
-  settings: CezaliGameSettings = DEFAULT_SETTINGS,
-  fakeOkey = false
-): number {
-  return calculatePlayerScore(input, color, okeyThrown, doubleFinish, settings, fakeOkey)
-}
-
-export function getWinnerBonus(
-  color: Color,
-  okeyThrown: boolean,
-  doubleFinish: boolean,
-  settings: CezaliGameSettings = DEFAULT_SETTINGS
-): number {
-  const mult = getWinnerPenaltyMultiplier(okeyThrown, doubleFinish)
-  return -(settings.winnerBonus[color] * mult)
 }

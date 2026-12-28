@@ -20,10 +20,10 @@ export default defineConfig({
         name: 'Okeyif - Okey Skor Takibi',
         short_name: 'Okeyif',
         description: 'Okey skorunu tut, masayı canlı izle, arkadaşlarınla karşılaştır.',
-        theme_color: '#1a1a2e',
-        background_color: '#1a1a2e',
+        theme_color: '#13131d',
+        background_color: '#13131d',
         display: 'standalone',
-        orientation: 'portrait',
+        orientation: 'any',
         scope: '/',
         start_url: '/',
         icons: [

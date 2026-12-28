@@ -1,25 +1,31 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useSaveLock } from '@/hooks/useSaveLock'
+import { Sheet } from '@/components/ui/Sheet'
 import { buildBankoluDetails, type BankoluRoundDetails } from '@/lib/roundDetails'
-import type { Color, Game, Round } from '@/types'
-import { getTeams, isBankoluEsli, teamLabel } from '@/lib/gameTypes'
+import { DEFAULT_SETTINGS, type Color, type Game, type Round } from '@/types'
+import { getTeams, isBankoluEsli, isCezaliSettings, teamLabel } from '@/lib/gameTypes'
 import { playerIsBanko } from '@/lib/bankoluUtils'
+import { sumTeamScores } from '@/lib/calculations'
 import {
-  type BankoluColor,
-  type BankoluPlayerInput,
-  type BankoluRoundInput,
+  BANKOLU_FAKE_MULTIPLIER,
   calculateBankoluScores,
+  type BankoluRoundInput,
 } from '@/lib/bankoluCalculations'
 import {
+  BankoBadge,
   ColorPicker,
-  EntryRow,
+  ColumnChip,
+  EntryColumns,
+  EntryLayout,
   EntrySection,
-  EntrySheet,
+  FinishedNote,
+  GoingPairsChip,
   PointsInput,
-  SaveButton,
   ToggleChip,
-  WinnerPicker,
+  WinnerStep,
+  parsePoints,
 } from '@/components/game/RoundEntryParts'
+import { SaveButton } from '@/components/ui/SaveButton'
 
 export interface BankoluRoundSavePayload {
   color: Color
@@ -27,307 +33,211 @@ export interface BankoluRoundSavePayload {
   okeyThrown: boolean
   doubleFinish: boolean
   scores: Record<string, number>
-  bankoPlayers: string[]
   details: BankoluRoundDetails
 }
 
 interface Props {
   game: Game
   roundNumber: number
-  currentBankos: string[]
-  editingRound?: Round | null
+  bankos: string[]
+  editingRound: Round | null
   onSave: (payload: BankoluRoundSavePayload) => Promise<boolean>
   onClose: () => void
 }
 
-type PlayerUIStatus = 'normal' | 'winner' | 'okey_burned'
+interface FormState {
+  color: Color | null
+  fakeOkey: boolean
+  okeyThrown: boolean
+  doubleFinish: boolean
+  // Teklide oyuncu adı, eşlide takım etiketi
+  winner: string | null
+  burned: Record<string, boolean>
+  points: Record<string, string>
+  pairs: Record<string, boolean>
+  openers: Record<string, boolean>
+}
 
-export function BankoluRoundEntryModal({
-  game,
-  roundNumber,
-  currentBankos,
-  editingRound,
-  onSave,
-  onClose,
-}: Props) {
-  const { saving, runSave } = useSaveLock()
-  const handleClose = () => {
-    if (!saving) onClose()
+function readRound(game: Game, round: Round | null, teams: string[][]): FormState {
+  const form: FormState = {
+    color: round && !round.fake_okey ? round.color : null,
+    fakeOkey: round?.fake_okey ?? false,
+    okeyThrown: round?.okey_thrown ?? false,
+    doubleFinish: round?.double_finish ?? false,
+    winner: null,
+    burned: {},
+    points: {},
+    pairs: {},
+    openers: {},
   }
+  // Ham girişi olmayan eski ellerde yalnızca renk ve bitiş bilgisi doldurulur
+  const details = round?.details?.kind === 'bankolu' ? round.details : null
+  if (!details) return form
 
+  for (const player of game.players) {
+    const entry = details.players[player]
+    if (!entry) continue
+    if (entry.winner) {
+      const team = teams.find((t) => t.includes(player))
+      form.winner = team ? teamLabel(team) : player
+    }
+    form.burned[player] = entry.burned
+    form.points[player] = !entry.winner && entry.raw ? String(entry.raw) : ''
+    form.pairs[player] = entry.pairs ?? false
+    form.openers[player] = entry.fake_opener
+  }
+  return form
+}
+
+export function BankoluRoundEntryModal({ game, roundNumber, bankos, editingRound, onSave, onClose }: Props) {
+  const { saving, runSave } = useSaveLock()
+  const settings = isCezaliSettings(game.settings) ? game.settings : DEFAULT_SETTINGS
   const esli = isBankoluEsli(game)
   const teams = esli ? getTeams(game) : []
 
-  const [color, setColor] = useState<Color | null>(null)
-  const [fakeOkey, setFakeOkey] = useState(false)
-  const [okeyThrown, setOkeyThrown] = useState(false)
-  const [doubleFinish, setDoubleFinish] = useState(false)
-  const [playerStatuses, setPlayerStatuses] = useState<Record<string, PlayerUIStatus>>({})
-  const [rawPoints, setRawPoints] = useState<Record<string, string>>({})
-  const [fakeOpeners, setFakeOpeners] = useState<Record<string, boolean>>({})
-  const [winnerTeam, setWinnerTeam] = useState<string | null>(null)
+  const [form, setForm] = useState(() => readRound(game, editingRound, teams))
+  const update = (changes: Partial<FormState>) => setForm((prev) => ({ ...prev, ...changes }))
+  const { color, fakeOkey, okeyThrown, doubleFinish, winner, burned, points, pairs, openers } = form
 
-  useEffect(() => {
-    const statuses: Record<string, PlayerUIStatus> = {}
-    const pts: Record<string, string> = {}
-    const openers: Record<string, boolean> = {}
-    for (const p of game.players) {
-      statuses[p] = 'normal'
-      pts[p] = ''
-      openers[p] = false
-    }
-    setPlayerStatuses(statuses)
-    setRawPoints(pts)
-    setFakeOpeners(openers)
-    setColor(null)
-    setFakeOkey(false)
-    setOkeyThrown(false)
-    setDoubleFinish(false)
-    setWinnerTeam(null)
-  }, [game.players.join(','), roundNumber])
+  const winners = teams.find((team) => teamLabel(team) === winner) ?? (winner ? [winner] : [])
+  const missing = !fakeOkey && !color ? 'Okey rengini seç' : null
 
-  useEffect(() => {
-    if (!editingRound) return
-    setFakeOkey(editingRound.fake_okey ?? false)
-    setColor(editingRound.fake_okey ? null : editingRound.color)
-    setOkeyThrown(editingRound.okey_thrown)
-    setDoubleFinish(editingRound.double_finish)
-
-    // Ham girişi olmayan eski ellerde yalnızca renk ve bitiş bilgisi doldurulur
-    const details = editingRound.details?.kind === 'bankolu' ? editingRound.details : null
-    if (!details) return
-
-    const statuses: Record<string, PlayerUIStatus> = {}
-    const pts: Record<string, string> = {}
-    const openers: Record<string, boolean> = {}
-    for (const p of game.players) {
-      const entry = details.players[p]
-      statuses[p] = entry?.burned ? 'okey_burned' : !esli && entry?.winner ? 'winner' : 'normal'
-      pts[p] = entry && !entry.winner && entry.raw ? String(entry.raw) : ''
-      openers[p] = entry?.fake_opener ?? false
-    }
-    setPlayerStatuses(statuses)
-    setRawPoints(pts)
-    setFakeOpeners(openers)
-    if (esli) {
-      const team = teams.find((t) => t.some((p) => details.players[p]?.winner))
-      setWinnerTeam(team ? teamLabel(team) : null)
-    }
-  }, [editingRound?.id])
-
-  const bankoluColor = (): BankoluColor => {
-    if (fakeOkey) return 'fake'
-    return color ?? 'black'
-  }
-
-  const buildRoundInput = (): BankoluRoundInput | null => {
-    if (!fakeOkey && !color) return null
-
-    const players: BankoluPlayerInput[] = game.players.map((name) => {
-      const isBanko = playerIsBanko(name, currentBankos, game)
-      let isWinner = playerStatuses[name] === 'winner'
-      if (esli && winnerTeam) {
-        const team = teams.find((t) => teamLabel(t) === winnerTeam)
-        isWinner = team?.includes(name) ?? false
-      }
+  const input: BankoluRoundInput = {
+    color: fakeOkey ? 'fake' : (color ?? 'black'),
+    okeyThrown,
+    doubleFinish,
+    players: game.players.map((name) => {
+      const isWinner = winners.includes(name)
+      const isBurned = !isWinner && (burned[name] ?? false)
       return {
         name,
-        isBanko,
+        isBanko: playerIsBanko(name, bankos, game),
         isWinner,
-        isFakeOkeyOpener: fakeOpeners[name] ?? false,
-        isOkeyBurned: playerStatuses[name] === 'okey_burned',
-        rawPoints: parseInt(rawPoints[name] || '0') || 0,
+        isFakeOkeyOpener: fakeOkey && (openers[name] ?? false),
+        isOkeyBurned: isBurned,
+        rawPoints: parsePoints(points[name]),
+        goingPairs: !isWinner && !isBurned && (pairs[name] ?? false),
       }
-    })
-
-    return {
-      color: bankoluColor(),
-      okeyThrown,
-      doubleFinish,
-      players,
-    }
+    }),
   }
-
-  const previewScores = useMemo(() => {
-    const input = buildRoundInput()
-    if (!input) return null
-    return calculateBankoluScores(input)
-  }, [color, fakeOkey, okeyThrown, doubleFinish, playerStatuses, rawPoints, fakeOpeners, winnerTeam, currentBankos.join(',')])
-
-  const previewDisplay = useMemo(() => {
-    if (!previewScores) return null
-    if (!esli) return previewScores
-
-    const teamScores: Record<string, number> = {}
-    for (const team of teams) {
-      const label = teamLabel(team)
-      teamScores[label] = team.reduce((sum, p) => sum + (previewScores[p] ?? 0), 0)
-    }
-    return teamScores
-  }, [previewScores, esli, teams])
-
-  const winnerPlayer = game.players.find((p) => playerStatuses[p] === 'winner') ?? null
+  const playerScores = !winner || missing ? null : calculateBankoluScores(input, settings.colorMultipliers)
+  const scores = playerScores && esli ? sumTeamScores(teams, playerScores) : playerScores
 
   const handleSave = () => {
-    if (missing) return
-
-    const input = buildRoundInput()
-    if (!input) return
-
-    const playerScores = calculateBankoluScores(input)
-    let scores: Record<string, number> = playerScores
-
-    if (esli) {
-      scores = {}
-      for (const team of teams) {
-        const label = teamLabel(team)
-        scores[label] = team.reduce((sum, p) => sum + (playerScores[p] ?? 0), 0)
-      }
-    }
-
+    if (missing || !scores) return
     void runSave(() =>
       onSave({
-        color: fakeOkey ? 'black' : color!,
+        color: color ?? 'black',
         fakeOkey,
         okeyThrown,
         doubleFinish,
         scores,
-        bankoPlayers: currentBankos,
         details: buildBankoluDetails(input.players),
       })
     )
   }
 
-  const handleWinnerSelect = (option: string) => {
-    if (esli) {
-      setWinnerTeam(winnerTeam === option ? null : option)
-      return
-    }
-    setStatus(option, winnerPlayer === option ? 'normal' : 'winner')
+  const roundTitle = editingRound ? `${roundNumber}. eli düzelt` : `${roundNumber}. el`
+  const badge = (player: string) => playerIsBanko(player, bankos, game) && <BankoBadge />
+
+  if (!winner) {
+    return (
+      <Sheet full title={roundTitle} onClose={onClose}>
+        <WinnerStep
+          title={esli ? 'Hangi takım bitti?' : 'Kim bitti?'}
+          options={
+            esli
+              ? teams.map((team) => ({ key: teamLabel(team), players: team }))
+              : game.players.map((player) => ({ key: player, players: [player] }))
+          }
+          players={game.players}
+          badge={badge}
+          onPick={(option) => update({ winner: option })}
+        />
+      </Sheet>
+    )
   }
 
-  const handleFakeOkeySelect = () => {
-    setFakeOkey(true)
-    setColor(null)
-    setOkeyThrown(false)
-    setDoubleFinish(false)
+  const renderFields = (player: string) => {
+    const isWinner = winners.includes(player)
+    const isBurned = burned[player] ?? false
+    return (
+      <>
+        {isWinner && <FinishedNote />}
+        {!isWinner && isBurned && <span className="h-14" />}
+        {!isWinner && !isBurned && (
+          <>
+            <PointsInput
+              label={`${player} elinde kalan puan`}
+              value={points[player] ?? ''}
+              onChange={(value) => update({ points: { ...points, [player]: value } })}
+            />
+            <GoingPairsChip
+              active={pairs[player] ?? false}
+              onClick={() => update({ pairs: { ...pairs, [player]: !pairs[player] } })}
+            />
+          </>
+        )}
+        {!isWinner && (
+          <ColumnChip
+            label="Okeyi yaktı"
+            active={isBurned}
+            onClick={() => update({ burned: { ...burned, [player]: !isBurned } })}
+          />
+        )}
+        {fakeOkey && (
+          <ColumnChip
+            label="Sahteyi açtı +100"
+            active={openers[player] ?? false}
+            onClick={() => update({ openers: { ...openers, [player]: !openers[player] } })}
+          />
+        )}
+      </>
+    )
   }
-
-  const setStatus = (player: string, status: PlayerUIStatus) => {
-    if (esli) return
-    setPlayerStatuses((prev) => {
-      const next = { ...prev }
-      if (status === 'winner') {
-        for (const p of game.players) {
-          if (next[p] === 'winner') next[p] = 'normal'
-        }
-      }
-      next[player] = status
-      return next
-    })
-  }
-
-  const hasWinner = esli ? !!winnerTeam : !!winnerPlayer
-  const missing = !hasWinner
-    ? (esli ? 'Biten takımı seç' : 'Biten oyuncuyu seç')
-    : !fakeOkey && !color
-      ? 'Okey rengini seç'
-      : null
-
-  const winnerTeamPlayers = teams.find((t) => teamLabel(t) === winnerTeam) ?? []
-  const entities = esli ? teams.map(teamLabel) : game.players
-  const winnerOption = esli ? winnerTeam : winnerPlayer
-
-  // Kazanan seçilmeden gösterilen puan yanıltıcı olur
-  const shownScores = hasWinner ? previewDisplay : null
 
   return (
-    <EntrySheet
-      title={editingRound ? `${editingRound.round_number}. El · Düzenle` : `${roundNumber}. El`}
-      onClose={handleClose}
+    <Sheet
+      full
+      title={`${winner} bitti`}
+      subtitle={roundTitle}
+      onBack={() => update({ winner: null })}
+      onClose={() => !saving && onClose()}
       footer={<SaveButton saving={saving} missing={missing} onClick={handleSave} />}
     >
-      <EntrySection title={esli ? 'Hangi takım bitti?' : 'Kim bitti?'}>
-        <WinnerPicker
-          options={entities}
-          selected={winnerOption}
-          onSelect={handleWinnerSelect}
-          singleColumn={esli}
-          scores={esli
-            ? shownScores ?? undefined
-            : winnerPlayer
-              ? { [winnerPlayer]: shownScores?.[winnerPlayer] }
-              : undefined}
-        />
-      </EntrySection>
-
-      <EntrySection title="Okey rengi">
-        <ColorPicker
-          color={color}
-          fakeOkey={fakeOkey}
-          onColor={(c) => { setColor(c); setFakeOkey(false) }}
-          onFakeOkey={handleFakeOkeySelect}
-        />
-      </EntrySection>
-
-      {hasWinner && !fakeOkey && (
+      <EntryLayout
+        columns={
+          <EntryColumns
+            players={game.players}
+            teams={teams}
+            winners={winners}
+            scores={playerScores}
+            badge={badge}
+            renderFields={renderFields}
+          />
+        }
+      >
+        <EntrySection title="Okey rengi">
+          <ColorPicker
+            color={color}
+            fakeOkey={fakeOkey}
+            onColor={(next) => update({ color: next, fakeOkey: false })}
+            onFakeOkey={() => update({ color: null, fakeOkey: true })}
+            multipliers={settings.colorMultipliers}
+            fakeMultiplier={BANKOLU_FAKE_MULTIPLIER}
+          />
+        </EntrySection>
         <EntrySection title="Nasıl bitti?">
           <div className="flex gap-2">
-            <ToggleChip label="Okey attı" active={okeyThrown} onClick={() => setOkeyThrown(!okeyThrown)} />
-            <ToggleChip label="Çiftten bitti" active={doubleFinish} onClick={() => setDoubleFinish(!doubleFinish)} />
+            <ToggleChip label="Okey attı" active={okeyThrown} onClick={() => update({ okeyThrown: !okeyThrown })} />
+            <ToggleChip
+              label="Çiftten bitti"
+              active={doubleFinish}
+              onClick={() => update({ doubleFinish: !doubleFinish })}
+            />
           </div>
         </EntrySection>
-      )}
-
-      {hasWinner && (
-        <EntrySection title="Elindeki puanlar">
-          <div className="flex flex-col gap-2">
-            {game.players.map((player) => {
-              const isWinner = esli ? winnerTeamPlayers.includes(player) : player === winnerPlayer
-              const isBurned = playerStatuses[player] === 'okey_burned'
-              const isBanko = playerIsBanko(player, currentBankos, game)
-
-              return (
-                <EntryRow
-                  key={player}
-                  name={<>{isBanko && <span title="Bankocu">💥 </span>}{player}</>}
-                  score={previewScores?.[player]}
-                  extra={fakeOkey && (
-                    <ToggleChip
-                      size="sm"
-                      tone="purple"
-                      label="🃏 Sahte okey açtı (+100)"
-                      active={fakeOpeners[player] ?? false}
-                      onClick={() => setFakeOpeners((prev) => ({ ...prev, [player]: !prev[player] }))}
-                    />
-                  )}
-                >
-                  {isWinner ? (
-                    <span className="text-green-400 text-xs font-semibold shrink-0">Bitti</span>
-                  ) : (
-                    <>
-                      {!esli && (
-                        <ToggleChip
-                          size="sm"
-                          tone="orange"
-                          label="🔥 Yaktı"
-                          active={isBurned}
-                          onClick={() => setStatus(player, isBurned ? 'normal' : 'okey_burned')}
-                        />
-                      )}
-                      <PointsInput
-                        label={`${player} puanı`}
-                        value={rawPoints[player] ?? ''}
-                        onChange={(value) => setRawPoints((prev) => ({ ...prev, [player]: value }))}
-                      />
-                    </>
-                  )}
-                </EntryRow>
-              )
-            })}
-          </div>
-        </EntrySection>
-      )}
-    </EntrySheet>
+      </EntryLayout>
+    </Sheet>
   )
 }

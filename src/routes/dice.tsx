@@ -1,10 +1,9 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
-import { motion } from 'framer-motion'
 import { getLocalSession } from '@/lib/supabase'
-import { BackButton } from '@/components/layout/BackButton'
+import { Segmented } from '@/components/ui/Segmented'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { DiceFace } from '@/components/DiceFace'
-import { formatDistanceToNow } from '@/lib/dateUtils'
 
 export const Route = createFileRoute('/dice')({
   beforeLoad: async () => {
@@ -36,6 +35,8 @@ function loadHistory(): DiceHistoryEntry[] {
 function saveHistory(entries: DiceHistoryEntry[]) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(entries.slice(0, MAX_HISTORY)))
 }
+
+const toFace = (value: number) => Math.max(1, Math.min(6, value)) as 1 | 2 | 3 | 4 | 5 | 6
 
 function DicePage() {
   const [zarSayisi, setZarSayisi] = useState<1 | 2>(1)
@@ -87,84 +88,66 @@ function DicePage() {
   }
 
   return (
-    <div className="min-h-dvh bg-[#1a1a2e] flex flex-col">
-      <div className="bg-[#16213e] border-b border-[#2d3748] px-4 pt-safe-top">
-        <div className="flex items-center gap-3 py-4 max-w-lg mx-auto">
-          <BackButton className="w-9 h-9 flex items-center justify-center rounded-xl bg-[#0f3460]" />
-          <h1 className="text-lg font-bold text-white">Zar At</h1>
-        </div>
-      </div>
+    <div className="min-h-dvh bg-page flex flex-col">
+      <PageHeader title="Zar at" />
 
-      <div className="flex-1 px-4 py-6 max-w-lg mx-auto w-full flex flex-col">
-        <div className="flex gap-3 mb-8">
-          {([1, 2] as const).map((n) => (
-            <button
-              key={n}
-              type="button"
-              onClick={() => !isRolling && setZarSayisi(n)}
-              className={`flex-1 py-3 rounded-xl font-bold text-sm transition-all ${
-                zarSayisi === n
-                  ? 'bg-[#e94560] text-white shadow-lg shadow-[#e94560]/20'
-                  : 'bg-[#16213e] border border-[#2d3748] text-[#a0aec0]'
-              }`}
-            >
-              {n} Zar
-            </button>
-          ))}
-        </div>
+      <div className="flex-1 px-4 pt-2 pb-28 max-w-lg mx-auto w-full flex flex-col">
+        <Segmented
+          options={[
+            { value: 1, label: '1 zar' },
+            { value: 2, label: '2 zar' },
+          ]}
+          value={zarSayisi}
+          onChange={(count) => !isRolling && setZarSayisi(count === 1 ? 1 : 2)}
+        />
 
-        <div className="flex-1 flex items-center justify-center gap-6 mb-8">
-          {displayValues.map((val, i) => (
-            <DiceFace
-              key={i}
-              value={Math.max(1, Math.min(6, val)) as 1 | 2 | 3 | 4 | 5 | 6}
-              size={zarSayisi === 1 ? 120 : 100}
-              isRolling={isRolling}
-            />
-          ))}
-        </div>
-
-        <motion.button
-          whileTap={{ scale: 0.97 }}
+        <button
           type="button"
+          aria-label="Zar at"
           onClick={rollDice}
           disabled={isRolling}
-          className="w-full bg-[#e94560] hover:bg-[#c73652] disabled:opacity-60 text-white font-bold py-4 rounded-2xl text-lg flex items-center justify-center gap-2 mb-8 shadow-lg shadow-[#e94560]/20"
+          className="flex-1 min-h-64 flex flex-col items-center justify-center gap-6"
         >
-          🎲 Zar At
-        </motion.button>
+          <span className="flex items-center justify-center gap-5">
+            {displayValues.map((val, i) => (
+              <DiceFace key={i} value={toFace(val)} size={zarSayisi === 1 ? 200 : 150} isRolling={isRolling} />
+            ))}
+          </span>
+          {zarSayisi === 2 && (
+            <span className="text-soft text-lg h-7">
+              {!isRolling && history.length > 0 && `Toplam ${displayValues[0] + displayValues[1]}`}
+            </span>
+          )}
+        </button>
 
         {history.length > 0 && (
-          <div className="bg-[#16213e] border border-[#2d3748] rounded-2xl p-4">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-[#a0aec0] text-xs font-semibold uppercase tracking-wider">
-                Son Atışlar
-              </p>
-              <button
-                type="button"
-                onClick={clearHistory}
-                className="text-[#718096] text-xs hover:text-red-400 transition-colors"
-              >
-                Geçmişi Temizle
+          <div className="mb-4">
+            <div className="flex items-center justify-between px-1">
+              <p className="text-soft font-medium">Son atışlar</p>
+              <button type="button" onClick={clearHistory} className="h-11 text-muted">
+                Temizle
               </button>
             </div>
-            <div className="flex flex-col gap-2">
-              {history.map((entry, i) => (
-                <div
-                  key={`${entry.timestamp}-${i}`}
-                  className="flex items-center justify-between py-2 border-b border-[#2d3748]/50 last:border-0"
-                >
-                  <span className="text-white text-sm">
-                    🎲 {entry.values.join(' • ')}
-                  </span>
-                  <span className="text-[#718096] text-xs shrink-0 ml-2">
-                    {formatDistanceToNow(new Date(entry.timestamp).toISOString())}
-                  </span>
-                </div>
+            <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4">
+              {history.map((entry) => (
+                <span key={entry.timestamp} className="bg-surface rounded-2xl p-3 flex gap-1.5 shrink-0">
+                  {entry.values.map((val, i) => (
+                    <DiceFace key={i} value={toFace(val)} size={36} />
+                  ))}
+                </span>
               ))}
             </div>
           </div>
         )}
+
+        <button
+          type="button"
+          onClick={rollDice}
+          disabled={isRolling}
+          className="w-full h-16 shrink-0 bg-accent active:bg-accent-hover disabled:opacity-60 text-white font-semibold rounded-2xl text-xl"
+        >
+          Zar at
+        </button>
       </div>
     </div>
   )

@@ -15,6 +15,7 @@ interface OpBase {
 export type QueuedOp = OpBase & (
   | { type: 'game_upsert'; game: NewGame }
   | { type: 'game_update'; updates: GameUpdates }
+  | { type: 'game_delete' }
   | { type: 'round_insert'; round: NewRound }
   | { type: 'round_update'; roundId: string; updates: RoundUpdates }
   | { type: 'round_delete'; roundId: string }
@@ -42,6 +43,10 @@ export function applyPendingOps(
         break
       case 'game_update':
         if (nextGame) nextGame = { ...nextGame, ...op.updates }
+        break
+      case 'game_delete':
+        nextGame = null
+        nextRounds = []
         break
       case 'round_insert':
         if (!nextRounds.some((r) => r.id === op.round.id)) {
@@ -92,9 +97,9 @@ export function mergeGamesWithLocal(
     }
   }
 
-  const merged = [...byId.values()].map((game) => {
+  const merged = [...byId.values()].flatMap((game) => {
     const gameOps = ops.filter((op) => op.gameId === game.id)
-    return gameOps.length > 0 ? applyPendingOps(game, [], gameOps).game! : game
+    return applyPendingOps(game, [], gameOps).game ?? []
   })
 
   const sortKey = (game: Game) =>

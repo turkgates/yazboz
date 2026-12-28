@@ -2,10 +2,9 @@ import type { Game, Round } from '@/types'
 import {
   getGameBadgeLabel,
   getGameRanking,
-  getWinnersCount,
+  getEffectiveWinnersCount,
   isBankoluGame,
   isCezaliGame,
-  isEsliGame,
 } from '@/lib/gameTypes'
 import { computeEsliTeamStats } from '@/lib/teamStatsUtils'
 import {
@@ -42,7 +41,6 @@ export interface GroupMemberStats extends ComparisonStats, GroupMemberInput {
 
 export interface GroupRecord {
   key: string
-  emoji: string
   title: string
   holders: GroupMemberInput[]
   value: string
@@ -112,7 +110,7 @@ function computeMemberStats(
 
 function countRecord(
   members: GroupMemberStats[],
-  base: Pick<GroupRecord, 'key' | 'emoji' | 'title'>,
+  base: Pick<GroupRecord, 'key' | 'title'>,
   getValue: (member: GroupMemberStats) => number,
   format: (value: number) => string,
   minValue = 1
@@ -128,7 +126,7 @@ function countRecord(
 
 function scoreRecord(
   members: GroupMemberStats[],
-  base: Pick<GroupRecord, 'key' | 'emoji' | 'title'>,
+  base: Pick<GroupRecord, 'key' | 'title'>,
   getMark: (member: GroupMemberStats) => ScoreMark | null,
   isBetter: (a: number, b: number) => boolean
 ): GroupRecord | null {
@@ -221,34 +219,34 @@ export function computeGroupStats(
       : null,
     members: memberStats,
     bestRecords: withoutEmpty([
-      countRecord(memberStats, { key: 'wins', emoji: '🏆', title: 'En çok kazanan' }, (m) => m.wins, (v) => `${v} oyun`),
+      countRecord(memberStats, { key: 'wins', title: 'En çok kazanan' }, (m) => m.wins, (v) => `${v} oyun`),
       bestRate > 0
         ? {
             key: 'rate',
-            emoji: '📈',
+           
             title: 'En yüksek oran',
             holders: rateCandidates.filter((m) => m.winRate === bestRate),
             value: `%${bestRate}`,
             detail: `En az ${MIN_GAMES_FOR_RATE} oyun`,
           }
         : null,
-      countRecord(memberStats, { key: 'streak', emoji: '🔥', title: 'En uzun seri' }, (m) => m.longestStreak, (v) => `${v} oyun üst üste`, 2),
-      countRecord(memberStats, { key: 'okey', emoji: '🃏', title: 'Okey kralı' }, (m) => m.okeyThrows, (v) => `${v} okey`),
-      countRecord(memberStats, { key: 'hands', emoji: '🎯', title: 'En çok el alan' }, (m) => m.roundWins, (v) => `${v} el`),
-      scoreRecord(memberStats, { key: 'best-round', emoji: '💎', title: 'En iyi el' }, (m) => m.bestRound, (a, b) => a < b),
-      scoreRecord(memberStats, { key: 'best-game', emoji: '🌟', title: 'En iyi oyun' }, (m) => m.bestGame, (a, b) => a < b),
-      countRecord(memberStats, { key: 'played', emoji: '🎮', title: 'Müdavim' }, (m) => m.games, (v) => `${v} oyun`),
+      countRecord(memberStats, { key: 'streak', title: 'En uzun seri' }, (m) => m.longestStreak, (v) => `${v} oyun üst üste`, 2),
+      countRecord(memberStats, { key: 'okey', title: 'Okey kralı' }, (m) => m.okeyThrows, (v) => `${v} okey`),
+      countRecord(memberStats, { key: 'hands', title: 'En çok el alan' }, (m) => m.roundWins, (v) => `${v} el`),
+      scoreRecord(memberStats, { key: 'best-round', title: 'En iyi el' }, (m) => m.bestRound, (a, b) => a < b),
+      scoreRecord(memberStats, { key: 'best-game', title: 'En iyi oyun' }, (m) => m.bestGame, (a, b) => a < b),
+      countRecord(memberStats, { key: 'played', title: 'Müdavim' }, (m) => m.games, (v) => `${v} oyun`),
     ]),
     worstRecords: withoutEmpty([
-      countRecord(memberStats, { key: 'burns', emoji: '🧯', title: 'En çok yakan' }, (m) => m.okeyBurns, (v) => `${v} kez`),
-      scoreRecord(memberStats, { key: 'worst-round', emoji: '💀', title: 'En ağır ceza' }, (m) => m.worstRound, (a, b) => a > b),
-      countRecord(memberStats, { key: 'last', emoji: '🐢', title: 'En çok sonuncu olan' }, (m) => m.lastPlaces, (v) => `${v} kez`),
+      countRecord(memberStats, { key: 'burns', title: 'En çok yakan' }, (m) => m.okeyBurns, (v) => `${v} kez`),
+      scoreRecord(memberStats, { key: 'worst-round', title: 'En ağır ceza' }, (m) => m.worstRound, (a, b) => a > b),
+      countRecord(memberStats, { key: 'last', title: 'En çok sonuncu olan' }, (m) => m.lastPlaces, (v) => `${v} kez`),
     ]),
     gameRecords: withoutEmpty([
       bestPair
         ? {
             key: 'pair',
-            emoji: '🤝',
+           
             title: 'En iyi ikili',
             holders: pairMembers,
             value: `${bestPair.wins} galibiyet`,
@@ -258,7 +256,7 @@ export function computeGroupStats(
       longestGame
         ? {
             key: 'longest',
-            emoji: '⏳',
+           
             title: 'En uzun oyun',
             holders: [],
             value: `${longestGame.rounds} el`,
@@ -273,7 +271,7 @@ export function computeGroupStats(
 export function getGroupGameWinners(game: Game, rounds: Round[]): string[] {
   if (rounds.length === 0) return []
   const ranking = getGameRanking(game, rounds)
-  const winnersCount = isEsliGame(game) ? 1 : getWinnersCount(game.settings)
+  const winnersCount = getEffectiveWinnersCount(game)
   return ranking
     .filter((row) => 1 + ranking.filter((r) => r.total < row.total).length <= winnersCount)
     .map((row) => row.name)

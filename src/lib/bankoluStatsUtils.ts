@@ -97,10 +97,3 @@ export function computeGlobalBankoluStats(
     highestBankoPenalty,
   }
 }
-
-export function getBankoSummaryLines(game: Game): string[] {
-  const history = getBankoHistory(game)
-  return Object.entries(history)
-    .filter(([, rounds]) => rounds.length > 0)
-    .map(([name, rounds]) => `${name} ${rounds.length} kez banko dedi`)
-}

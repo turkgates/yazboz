@@ -4,6 +4,7 @@ import { readStoredUser } from '@/lib/supabase'
 import { flushQueue } from '@/lib/gameSync'
 import { useOnlineStatus, useOfflineSync } from '@/hooks/useOfflineSync'
 import { useOfflineStore } from '@/stores/offlineStore'
+import { ConfirmDialog } from '@/components/ui/Sheet'
 
 const SYNCED_NOTICE_MS = 2500
 
@@ -22,6 +23,7 @@ export function SyncBanner() {
   const failedCount = failed.filter((op) => op.userId === userId).length
   const offline = !online || networkDown
 
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [justSynced, setJustSynced] = useState(false)
   const hadPending = useRef(false)
 
@@ -40,17 +42,13 @@ export function SyncBanner() {
 
   if (failedCount > 0) {
     return (
-      <div className="bg-red-500/15 border-b border-red-500/40 px-4 pt-safe-top">
-        <div className="max-w-lg mx-auto py-2 flex items-center gap-2 text-xs">
+      <div className="sync-banner bg-danger/15 px-4 pt-safe-top">
+        <div className="max-w-lg mx-auto h-11 flex items-center gap-2 text-sm">
           <span className="flex-1 min-w-0 text-white">{failedCount} kayıt gönderilemedi</span>
           <button
             type="button"
-            onClick={() => {
-              if (window.confirm(`${failedCount} kayıt silinecek. Bu işlem geri alınamaz.`)) {
-                discardFailed(userId)
-              }
-            }}
-            className="h-7 px-2 text-[#a0aec0] font-semibold shrink-0"
+            onClick={() => setConfirmDiscard(true)}
+            className="h-9 px-2 text-soft font-semibold shrink-0"
           >
             Sil
           </button>
@@ -60,24 +58,35 @@ export function SyncBanner() {
               retryFailed(userId)
               void flushQueue()
             }}
-            className="h-7 px-3 rounded-lg bg-white/10 text-white font-semibold shrink-0"
+            className="h-9 px-3 rounded-lg bg-white/10 text-white font-semibold shrink-0"
           >
             Tekrar dene
           </button>
         </div>
+        {confirmDiscard && (
+          <ConfirmDialog
+            message={`${failedCount} kayıt silinsin mi?`}
+            detail="Sunucuya gönderilemeyen kayıtlar bu telefondan silinir. Geri alınamaz."
+            onCancel={() => setConfirmDiscard(false)}
+            onConfirm={() => {
+              setConfirmDiscard(false)
+              discardFailed(userId)
+            }}
+          />
+        )}
       </div>
     )
   }
 
   if (offline) {
     return (
-      <div className="bg-[#f5a623]/15 border-b border-[#f5a623]/40 px-4 pt-safe-top">
-        <div className="max-w-lg mx-auto py-2 flex items-center gap-2 text-xs text-white">
-          <CloudOff size={14} className="text-[#f5a623] shrink-0" />
-          <span className="flex-1 min-w-0">
+      <div className="sync-banner bg-gold/15 px-4 pt-safe-top">
+        <div className="max-w-lg mx-auto h-11 flex items-center gap-2 text-sm text-white">
+          <CloudOff size={14} className="text-gold shrink-0" />
+          <span className="flex-1 min-w-0 truncate">
             {pending > 0
-              ? `İnternet yok. ${pending} kayıt telefonda bekliyor, bağlanınca gönderilecek.`
-              : 'İnternet yok. Girdiğin eller telefonda saklanır.'}
+              ? `İnternet yok, ${pending} kayıt telefonda bekliyor`
+              : 'İnternet yok, eller telefonda saklanır'}
           </span>
         </div>
       </div>
@@ -86,9 +95,9 @@ export function SyncBanner() {
 
   if (pending > 0) {
     return (
-      <div className="bg-[#0f3460] border-b border-[#2d3748] px-4 pt-safe-top">
-        <div className="max-w-lg mx-auto py-2 flex items-center gap-2 text-xs text-white">
-          <RefreshCw size={14} className="text-[#a0aec0] animate-spin shrink-0" />
+      <div className="sync-banner bg-raised px-4 pt-safe-top">
+        <div className="max-w-lg mx-auto h-11 flex items-center gap-2 text-sm text-white">
+          <RefreshCw size={14} className="text-soft animate-spin shrink-0" />
           <span>{pending} kayıt gönderiliyor</span>
         </div>
       </div>
@@ -97,8 +106,8 @@ export function SyncBanner() {
 
   if (justSynced) {
     return (
-      <div className="bg-green-500/15 border-b border-green-500/40 px-4 pt-safe-top">
-        <div className="max-w-lg mx-auto py-2 text-xs text-white">✓ Tüm kayıtlar gönderildi</div>
+      <div className="sync-banner bg-minus/15 px-4 pt-safe-top">
+        <div className="max-w-lg mx-auto h-11 flex items-center text-sm text-white">Bekleyen kayıtlar gönderildi</div>
       </div>
     )
   }

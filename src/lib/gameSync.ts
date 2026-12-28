@@ -73,6 +73,10 @@ async function executeOp(op: QueuedOp): Promise<ExecResult> {
             .abortSignal(signal)
             .single()
         )
+      case 'game_delete':
+        return classify(
+          await supabase.from('games').delete().eq('id', op.gameId).abortSignal(signal)
+        )
       case 'round_insert':
         return classify(
           await supabase
@@ -109,6 +113,7 @@ function applyToSnapshot(op: QueuedOp) {
   const snapshot = store.snapshots[op.gameId]
   const { game, rounds } = applyPendingOps(snapshot?.game ?? null, snapshot?.rounds ?? [], [op])
   if (game) store.rememberGame(game, rounds)
+  else if (op.type === 'game_delete') store.forgetGame(op.gameId)
 }
 
 function pendingOpsFor(userId: string) {
@@ -159,6 +164,11 @@ export function syncUpdateGame(gameId: string, updates: GameUpdates) {
     const snapshot = useOfflineStore.getState().snapshots[gameId]
     return { ...snapshot?.game, ...updates } as Game
   })
+}
+
+// Eller sunucuda oyunla birlikte silinir
+export function syncDeleteGame(gameId: string) {
+  return runOrQueue<null>(makeOp(gameId, { type: 'game_delete' }), () => null)
 }
 
 export function syncInsertRound(round: NewRound) {
@@ -343,7 +353,7 @@ export async function loadGameWithRounds(gameId: string) {
 
   store.setNetworkDown(false)
   const merged = applyPendingOps(game, rounds, ops)
-  store.rememberGame(merged.game!, merged.rounds)
+  if (merged.game) store.rememberGame(merged.game, merged.rounds)
   return { game: merged.game, rounds: merged.rounds, error: null }
 }
 
@@ -354,4 +364,28 @@ export function rememberLocalGame(game: Game, rounds: Round[]) {
 export function mergeLocalGames(userId: string, status: Game['status'], fetched: Game[]) {
   const { snapshots, ops } = useOfflineStore.getState()
   return mergeGamesWithLocal(fetched, Object.values(snapshots), ops, userId, status)
+}
+
+// Liste kartlarındaki puanlar için. Gönderilmemiş eli olan oyunda telefondaki kopya esastır
+export async function loadRoundsForGames(games: Game[]): Promise<Record<string, Round[]>> {
+  const { snapshots, ops } = useOfflineStore.getState()
+  const byGame: Record<string, Round[]> = {}
+  for (const game of games) byGame[game.id] = snapshots[game.id]?.rounds ?? []
+
+  if (games.length === 0 || !navigator.onLine) return byGame
+  const result = await withReadTimeout(
+    supabase
+      .from('rounds')
+      .select('*')
+      .in('game_id', games.map((g) => g.id))
+      .order('round_number')
+      .returns<Round[]>()
+  )
+  if (!result?.data) return byGame
+
+  const pending = new Set(ops.map((op) => op.gameId))
+  for (const game of games) {
+    if (!pending.has(game.id)) byGame[game.id] = result.data.filter((r) => r.game_id === game.id)
+  }
+  return byGame
 }

@@ -1,15 +1,12 @@
-import { useState } from 'react'
-
 export type OkeyTileColor = 'black' | 'red' | 'yellow' | 'blue'
+// Çıkan taş sayısı: her taştan iki tane var
 export type OkeyTileStatus = 0 | 1 | 2
 
-export interface OkeyTileProps {
-  number: number
-  color: OkeyTileColor
-  status: OkeyTileStatus
-  onClick: () => void
-  isFakeOkey?: boolean
-  size?: 'normal' | 'small'
+const INK: Record<OkeyTileColor, string> = {
+  black: '#1f1e2b',
+  red: '#cf2f3d',
+  yellow: '#c98a00',
+  blue: '#2457c9',
 }
 
 export function OkeyTile({
@@ -17,65 +14,33 @@ export function OkeyTile({
   color,
   status,
   onClick,
-  isFakeOkey = false,
-  size = 'normal',
-}: OkeyTileProps) {
-  const [pressing, setPressing] = useState(false)
-
-  const baseClass = [
-    'okey-tile',
-    isFakeOkey ? 'okey-tile--fake' : `okey-tile--${color}`,
-    `okey-tile--status-${status}`,
-    `okey-tile--${size}`,
-    pressing ? 'okey-tile--pressing' : '',
-    status === 0 ? 'okey-tile--hoverable' : '',
-  ]
-    .filter(Boolean)
-    .join(' ')
-
-  const pressHandlers = {
-    onMouseDown: () => setPressing(true),
-    onMouseUp: () => setPressing(false),
-    onMouseLeave: () => setPressing(false),
-    onTouchStart: () => setPressing(true),
-    onTouchEnd: () => setPressing(false),
-  }
-
-  if (isFakeOkey) {
-    return (
-      <button
-        type="button"
-        onClick={onClick}
-        {...pressHandlers}
-        className={baseClass}
-        aria-label="Sahte okey"
-      >
-        <div className="tile-inner">
-          <span className="okey-tile-frame" aria-hidden />
-          <span className="okey-tile-fake-star tile-number">★</span>
-          <span className="okey-tile-fake-label">SAHTE</span>
-        </div>
-        {status === 1 && <span className="okey-tile-overlay okey-tile-overlay--diagonal" aria-hidden />}
-        {status === 2 && <span className="okey-tile-overlay okey-tile-overlay--cross" aria-hidden />}
-      </button>
-    )
-  }
-
+}: {
+  // null: sahte okey
+  number: number | null
+  color: OkeyTileColor
+  status: OkeyTileStatus
+  onClick: () => void
+}) {
+  const name = number === null ? 'Sahte okey' : String(number)
   return (
     <button
       type="button"
       onClick={onClick}
-      {...pressHandlers}
-      className={baseClass}
-      aria-label={`${number} numaralı taş`}
+      aria-label={`${name}, ${2 - status} tane kaldı`}
+      style={{ color: INK[color] }}
+      className={`h-15 wide:h-12 min-w-0 rounded-lg bg-tile shadow-[0_3px_0_var(--color-tile-edge)] flex flex-col items-center justify-center gap-1.5 wide:gap-1 active:translate-y-0.5 transition-opacity ${
+        status === 2 ? 'opacity-20' : ''
+      }`}
     >
-      <div className="tile-inner">
-        <span className="okey-tile-frame" aria-hidden />
-        <span className="tile-number okey-tile-number">{number}</span>
-        <span className="tile-dot okey-tile-dot" aria-hidden />
-      </div>
-      {status === 1 && <span className="okey-tile-overlay okey-tile-overlay--diagonal" aria-hidden />}
-      {status === 2 && <span className="okey-tile-overlay okey-tile-overlay--cross" aria-hidden />}
+      <span className="font-score font-bold text-2xl leading-none">{number ?? '★'}</span>
+      <span className="flex gap-1" aria-hidden>
+        {[0, 1].map((copy) => (
+          <span
+            key={copy}
+            className={`w-2 h-2 rounded-full border border-current ${copy < 2 - status ? 'bg-current' : 'opacity-40'}`}
+          />
+        ))}
+      </span>
     </button>
   )
 }

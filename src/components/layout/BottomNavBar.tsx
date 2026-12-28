@@ -6,9 +6,9 @@ import { countPendingMergeApprovals, countPendingRequests } from '@/lib/socialSu
 import { PLAYERS_REFRESH_EVENT } from '@/lib/friendUtils'
 
 const NAV_ITEMS = [
-  { to: '/home', icon: Home, label: 'Ana Sayfa' },
+  { to: '/home', icon: Home, label: 'Oyunlar' },
   { to: '/friends', icon: Users, label: 'Arkadaşlar' },
-  { to: '/stats', icon: BarChart2, label: 'İstatistikler' },
+  { to: '/stats', icon: BarChart2, label: 'İstatistik' },
   { to: '/profile', icon: User, label: 'Profil' },
   { to: '/settings', icon: Settings, label: 'Ayarlar' },
 ] as const
@@ -39,8 +39,8 @@ export function BottomNavBar() {
   }, [])
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 bg-[#16213e] border-t border-[#2d3748] safe-bottom z-40">
-      <div className="max-w-lg mx-auto flex items-center justify-around py-2">
+    <nav className="fixed bottom-0 left-0 right-0 bg-surface z-40 pb-[env(safe-area-inset-bottom)]">
+      <div className="max-w-lg mx-auto grid grid-cols-5 h-16">
         {NAV_ITEMS.map((item) => {
           const active =
             pathname === item.to || (item.to === '/friends' && pathname.startsWith('/friend/'))
@@ -51,28 +51,18 @@ export function BottomNavBar() {
             <Link
               key={item.to}
               to={item.to}
-              className="flex flex-col items-center gap-1 px-3 py-1 min-w-0 relative"
+              aria-current={active ? 'page' : undefined}
+              className={`flex flex-col items-center justify-center gap-1 min-w-0 ${active ? 'text-tile' : 'text-muted'}`}
             >
-              <div className="relative">
-                <Icon
-                  size={22}
-                  className={active ? 'text-white' : 'text-white/50'}
-                  strokeWidth={active ? 2.25 : 1.75}
-                />
+              <span className="relative">
+                <Icon size={23} strokeWidth={active ? 2.4 : 1.8} />
                 {badge && (
-                  <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full flex items-center justify-center text-white text-[9px] font-bold">
+                  <span className="absolute -top-1.5 -right-2.5 min-w-4.5 h-4.5 px-1 bg-accent rounded-full flex items-center justify-center text-white text-[11px] font-bold">
                     {pendingCount > 9 ? '9+' : pendingCount}
                   </span>
                 )}
-              </div>
-              {active && <span className="w-1 h-1 rounded-full bg-white" />}
-              <span
-                className={`text-[9px] font-medium truncate ${
-                  active ? 'text-white' : 'text-white/50'
-                }`}
-              >
-                {item.label}
               </span>
+              <span className="text-xs font-medium truncate max-w-full">{item.label}</span>
             </Link>
           )
         })}

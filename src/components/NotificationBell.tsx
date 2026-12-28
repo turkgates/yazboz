@@ -1,6 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { Bell, X, ChevronRight } from 'lucide-react'
+import {
+  Bell,
+  ChevronRight,
+  Link2,
+  Radio,
+  Trophy,
+  UserCheck,
+  UserMinus,
+  UserPlus,
+  Users,
+  X,
+  type LucideIcon,
+} from 'lucide-react'
 import { supabase, getSessionUser } from '@/lib/supabase'
 import {
   fetchNotifications,
@@ -12,39 +24,21 @@ import type { AppNotification } from '@/types'
 import { formatDistanceToNow } from '@/lib/dateUtils'
 import { PlayerAvatar } from '@/components/PlayerAvatar'
 
-function getNotificationIcon(type: AppNotification['type']): string {
-  switch (type) {
-    case 'friend_request':
-      return '🤝'
-    case 'friend_accepted':
-      return '✅'
-    case 'merge_request':
-      return '🔗'
-    case 'merge_done':
-      return '✅'
-    case 'merge_notify':
-      return 'ℹ️'
-    case 'merge_approved':
-      return '✅'
-    case 'merge_rejected':
-      return '🚫'
-    case 'friend_removed':
-      return '💔'
-    case 'group_joined':
-      return '👋'
-    case 'group_left':
-      return '🚪'
-    case 'group_removed':
-      return '🚫'
-    case 'group_deleted':
-      return '🗑️'
-    case 'live_invite':
-      return '📡'
-    case 'live_finished':
-      return '🏁'
-    default:
-      return '🔔'
-  }
+const ICONS: Partial<Record<AppNotification['type'], LucideIcon>> = {
+  friend_request: UserPlus,
+  friend_accepted: UserCheck,
+  friend_removed: UserMinus,
+  merge_request: Link2,
+  merge_done: Link2,
+  merge_notify: Link2,
+  merge_approved: Link2,
+  merge_rejected: Link2,
+  group_joined: Users,
+  group_left: Users,
+  group_removed: Users,
+  group_deleted: Users,
+  live_invite: Radio,
+  live_finished: Trophy,
 }
 
 function getAvatarMeta(notification: AppNotification) {
@@ -54,7 +48,7 @@ function getAvatarMeta(notification: AppNotification) {
     (data.friend_name as string) ??
     (data.requester_name as string) ??
     (data.merged_by_name as string) ??
-    'Kullanıcı'
+    null
   const avatarUrl = (data.sender_avatar_url as string | null) ?? null
   return { name, avatarUrl }
 }
@@ -187,84 +181,86 @@ export function NotificationBell() {
       <button
         type="button"
         onClick={() => setShowPanel((v) => !v)}
-        className="relative w-9 h-9 flex items-center justify-center rounded-xl bg-[#0f3460] text-gray-300 hover:text-white transition-colors"
+        className="relative w-11 h-11 flex items-center justify-center rounded-full text-soft"
         aria-label="Bildirimler"
       >
-        <Bell size={20} />
+        <Bell size={22} />
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 rounded-full text-xs text-white flex items-center justify-center">
+          <span className="absolute top-0.5 right-0.5 min-w-5 h-5 px-1 bg-accent rounded-full text-xs font-semibold text-white flex items-center justify-center">
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
       </button>
 
       {showPanel && (
-        <div className="fixed left-4 right-4 top-[calc(env(safe-area-inset-top)+3.75rem)] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80 max-h-[70vh] overflow-hidden bg-[#16213e] border border-[#2d3748] rounded-2xl shadow-xl z-50 flex flex-col">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-[#2d3748]">
-            <h3 className="text-white font-bold text-sm">Bildirimler</h3>
+        <div className="fixed left-4 right-4 top-[calc(env(safe-area-inset-top)+3.75rem)] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80 max-h-[70vh] overflow-hidden bg-surface border border-line rounded-3xl shadow-xl z-50 flex flex-col">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-line">
+            <h3 className="text-white text-lg font-semibold">Bildirimler</h3>
             <div className="flex items-center gap-2">
               {unreadCount > 0 && (
                 <button
                   type="button"
                   onClick={handleMarkAllRead}
-                  className="text-[#e94560] text-xs font-semibold"
+                  className="h-11 text-accent-bright text-sm font-medium"
                 >
-                  Tümünü okundu işaretle
+                  Hepsini okundu say
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setShowPanel(false)}
-                className="text-[#718096] hover:text-white"
+                aria-label="Kapat"
+                className="w-11 h-11 -mr-3 flex items-center justify-center text-soft"
               >
-                <X size={16} />
+                <X size={20} />
               </button>
             </div>
           </div>
 
           <div className="overflow-y-auto flex-1">
             {notifications.length === 0 ? (
-              <p className="text-[#718096] text-sm text-center py-8">Bildirim yok</p>
+              <p className="text-soft text-center py-10">Yeni bir şey yok</p>
             ) : (
               notifications.map((notification) => {
                 const { name, avatarUrl } = getAvatarMeta(notification)
-                const isFriendRequest = notification.type === 'friend_request'
-                const isMergeRequest = notification.type === 'merge_request'
+                const Icon = ICONS[notification.type] ?? Bell
+                const answer =
+                  notification.type === 'friend_request'
+                    ? 'Yanıtla'
+                    : notification.type === 'merge_request'
+                      ? 'İstatistikleri gör ve yanıtla'
+                      : null
 
                 return (
-                  <div
+                  <button
                     key={notification.id}
-                    className={`px-4 py-3 border-b border-[#2d3748]/50 ${
-                      !notification.is_read ? 'bg-[#0f3460]/30' : ''
-                    }`}
+                    type="button"
+                    onClick={() => handleNotificationClick(notification)}
+                    className="w-full px-4 py-3 flex gap-3 text-left border-b border-line/60 last:border-0 active:bg-raised"
                   >
-                      <button
-                        type="button"
-                        onClick={() => handleNotificationClick(notification)}
-                        className="w-full text-left"
-                      >
-                        <div className="flex gap-3">
-                          <span className="text-lg shrink-0">{getNotificationIcon(notification.type)}</span>
-                          {(isFriendRequest ||
-                            notification.type === 'friend_accepted' ||
-                            notification.type === 'merge_request') && (
-                            <PlayerAvatar name={name} avatarUrl={avatarUrl} size={36} />
-                          )}
-                          <div className="flex-1 min-w-0">
-                            <p className="text-white text-sm leading-snug">{notification.body}</p>
-                            <p className="text-[#718096] text-xs mt-1">
-                              {formatDistanceToNow(notification.created_at)}
-                            </p>
-                          </div>
-                        </div>
-                        {(isFriendRequest || isMergeRequest) && (
-                          <span className="mt-2 ml-9 flex items-center gap-1 text-[#e94560] text-xs font-semibold">
-                            {isFriendRequest ? 'Yanıtla' : 'İstatistikleri gör ve yanıtla'}
-                            <ChevronRight size={14} />
-                          </span>
-                        )}
-                      </button>
-                  </div>
+                    {name ? (
+                      <PlayerAvatar name={name} avatarUrl={avatarUrl} size={48} />
+                    ) : (
+                      <span className="w-12 h-12 rounded-full bg-raised text-soft flex items-center justify-center shrink-0">
+                        <Icon size={22} />
+                      </span>
+                    )}
+                    <span className="flex-1 min-w-0">
+                      <span className={`block leading-snug ${notification.is_read ? 'text-soft' : 'text-white'}`}>
+                        {notification.body}
+                      </span>
+                      <span className="block text-muted text-sm mt-0.5">
+                        {formatDistanceToNow(notification.created_at)}
+                      </span>
+                      {answer && !notification.is_read && (
+                        <span className="mt-1 flex items-center gap-1 text-accent-bright font-medium">
+                          {answer}
+                          <ChevronRight size={16} />
+                        </span>
+                      )}
+                    </span>
+                    {!notification.is_read && <span className="w-2.5 h-2.5 mt-1.5 rounded-full bg-accent shrink-0" />}
+                  </button>
                 )
               })
             )}

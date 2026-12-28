@@ -1,4 +1,4 @@
-import type { Game, Round, SayiliOkeySettings } from '@/types'
+import type { Game, Round } from '@/types'
 import {
   getGameRanking,
   getTeams,
@@ -36,9 +36,6 @@ export interface TeamWinStats {
 
 export interface EsliTeamStatsSummary {
   topTeams: TeamWinStats[]
-  mostCompatible: TeamWinStats | null
-  leastCompatible: TeamWinStats | null
-  personalWins: Array<{ name: string; wins: number; gamesPlayed: number; winRate: number }>
 }
 
 export function computeEsliTeamStats(
@@ -49,8 +46,6 @@ export function computeEsliTeamStats(
   const teamWins: Record<string, number> = {}
   const teamGames: Record<string, number> = {}
   const teamPlayers: Record<string, string[]> = {}
-  const playerWins: Record<string, number> = {}
-  const playerEsliGames: Record<string, number> = {}
 
   for (const game of esliGames) {
     const rounds = roundsByGame[game.id] ?? []
@@ -63,15 +58,8 @@ export function computeEsliTeamStats(
       teamGames[key] = (teamGames[key] ?? 0) + 1
       teamPlayers[key] = team
 
-      for (const p of team) {
-        playerEsliGames[p] = (playerEsliGames[p] ?? 0) + 1
-      }
-
       if (winnerLabel === teamLabel(team) || teamKey(winnerPlayers) === key) {
         teamWins[key] = (teamWins[key] ?? 0) + 1
-        for (const p of team) {
-          playerWins[p] = (playerWins[p] ?? 0) + 1
-        }
       }
     }
   }
@@ -85,27 +73,7 @@ export function computeEsliTeamStats(
   }))
 
   const topTeams = [...allTeams].sort((a, b) => b.wins - a.wins || b.winRate - a.winRate)
-  const withGames = allTeams.filter((t) => t.gamesPlayed > 0)
-  const mostCompatible = withGames.length
-    ? [...withGames].sort((a, b) => b.winRate - a.winRate || b.wins - a.wins)[0]
-    : null
-  const leastCompatible = withGames.length
-    ? [...withGames].sort((a, b) => a.winRate - b.winRate || a.wins - b.wins)[0]
-    : null
-
-  const personalWins = Object.keys(playerEsliGames)
-    .map((name) => ({
-      name,
-      wins: playerWins[name] ?? 0,
-      gamesPlayed: playerEsliGames[name],
-      winRate:
-        playerEsliGames[name] > 0
-          ? Math.round(((playerWins[name] ?? 0) / playerEsliGames[name]) * 100)
-          : 0,
-    }))
-    .sort((a, b) => b.wins - a.wins || b.winRate - a.winRate)
-
-  return { topTeams, mostCompatible, leastCompatible, personalWins }
+  return { topTeams }
 }
 
 export interface PlayerEsliStats {
@@ -169,8 +137,4 @@ export function computePlayerEsliStats(
     mostFrequentPartner,
     bestPartner,
   }
-}
-
-export function getSayiliStartScore(game: Game): number {
-  return (game.settings as SayiliOkeySettings).startScore ?? 21
 }

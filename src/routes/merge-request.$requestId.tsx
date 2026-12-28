@@ -10,8 +10,9 @@ import {
 } from '@/lib/socialSupabase'
 import { dispatchPlayersRefresh } from '@/lib/friendUtils'
 import { filterGamesWithPlayer } from '@/lib/statsUtils'
-import { BackButton } from '@/components/layout/BackButton'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { PlayerAvatar } from '@/components/PlayerAvatar'
+import { EmptyState } from '@/components/ui/EmptyState'
 import { PlayerStats } from '@/components/PlayerStats'
 import type { Game, MergeRequest, Profile, Round } from '@/types'
 
@@ -98,37 +99,34 @@ function MergeRequestPage() {
 
   if (loading) {
     return (
-      <div className="min-h-dvh bg-[#1a1a2e] flex items-center justify-center">
-        <div className="w-10 h-10 border-4 border-[#e94560] border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-dvh bg-page flex items-center justify-center">
+        <div className="w-10 h-10 border-4 border-accent border-t-transparent rounded-full animate-spin" />
       </div>
     )
   }
 
   if (mergedGames !== null) {
     return (
-      <div className="min-h-dvh bg-[#1a1a2e] flex flex-col items-center justify-center gap-3 px-6 text-center">
-        <div className="text-5xl">🔗</div>
-        <p className="text-white font-semibold text-lg">Birleştirme tamamlandı</p>
-        <p className="text-[#a0aec0] text-sm">
-          {mergedGames} oyun istatistiklerine eklendi.
-        </p>
-        <Link
-          to="/profile"
-          search={{ tab: 'stats' }}
-          className="mt-2 bg-[#e94560] text-white font-bold px-5 py-3 rounded-xl text-sm"
-        >
-          İstatistiklerime Git
-        </Link>
+      <div className="min-h-dvh bg-page flex flex-col justify-center px-4 max-w-lg mx-auto w-full">
+        <EmptyState title="Oyunlar birleşti" text={`${mergedGames} oyun istatistiklerine eklendi.`}>
+          <Link
+            to="/profile"
+            search={{ tab: 'stats' }}
+            className="h-14 rounded-2xl bg-accent text-white text-lg font-semibold flex items-center justify-center"
+          >
+            İstatistiklerimi gör
+          </Link>
+        </EmptyState>
       </div>
     )
   }
 
   if (!request) {
     return (
-      <div className="min-h-dvh bg-[#1a1a2e] flex flex-col items-center justify-center gap-4 px-6 text-center">
+      <div className="min-h-dvh bg-page flex flex-col items-center justify-center gap-4 px-6 text-center">
         <p className="text-white">{error || 'Bu istek artık geçerli değil'}</p>
-        <Link to="/friends" className="text-[#e94560] font-semibold">
-          Arkadaşlarıma Dön
+        <Link to="/friends" className="text-accent-bright font-semibold">
+          Arkadaşlarıma dön
         </Link>
       </div>
     )
@@ -137,30 +135,20 @@ function MergeRequestPage() {
   const requesterName = requester?.display_name ?? requester?.username ?? 'Arkadaşın'
 
   return (
-    <div className="min-h-dvh bg-[#1a1a2e] flex flex-col pb-28">
-      <div className="bg-[#16213e] border-b border-[#2d3748] px-4 pt-safe-top">
-        <div className="flex items-center justify-between py-3 max-w-lg mx-auto">
-          <BackButton className="w-9 h-9 justify-center" />
-          <h1 className="text-white font-bold">Birleştirme Onayı</h1>
-          <div className="w-9" />
-        </div>
-      </div>
+    <div className="min-h-dvh bg-page flex flex-col pb-32">
+      <PageHeader title="Birleştirme onayı" />
 
-      <div className="flex-1 px-4 py-5 max-w-lg mx-auto w-full flex flex-col gap-4">
-        <div className="bg-gradient-to-br from-[#0f3460] to-[#16213e] border border-[#2d3748] rounded-2xl p-4 flex items-center gap-3">
-          <PlayerAvatar name={requesterName} avatarUrl={requester?.avatar_url} size={48} />
-          <p className="text-white text-sm leading-snug min-w-0">
-            <span className="font-semibold">{requesterName}</span>, kayıtlarındaki{' '}
-            <span className="font-semibold">"{localName}"</span> oyuncusunun sen olduğunu söylüyor.
+      <div className="flex-1 px-4 pt-2 max-w-lg mx-auto w-full flex flex-col gap-4">
+        <section className="bg-surface rounded-3xl p-5 flex flex-col items-center text-center">
+          <PlayerAvatar name={requesterName} avatarUrl={requester?.avatar_url} size={88} />
+          <p className="text-white text-lg font-semibold leading-snug mt-3">
+            {requesterName}, "{localName}" oyuncusunun sen olduğunu söylüyor
           </p>
-        </div>
-
-        <p className="text-[#a0aec0] text-sm">
-          Aşağıda {requesterName} kayıtlarında bu oyuncunun istatistikleri var. Onaylarsan bu oyunlar senin istatistiklerine eklenir.
-        </p>
+          <p className="text-soft mt-2">Onaylarsan aşağıdaki oyunlar senin istatistiklerine eklenir.</p>
+        </section>
 
         {conflictCount > 0 && (
-          <p className="bg-[#f5a623]/10 border border-[#f5a623]/40 rounded-xl p-3 text-sm text-white">
+          <p className="bg-surface rounded-2xl px-4 py-3 text-gold">
             {conflictCount} oyunda iki isim de var, o oyunlar birleştirilmez ve aşağıda sayılmaz.
           </p>
         )}
@@ -173,31 +161,31 @@ function MergeRequestPage() {
             showHistory
           />
         ) : (
-          <p className="text-[#718096] text-sm text-center py-8">
-            Bu oyuncunun tamamlanmış oyunu yok.
+          <p className="text-soft text-center py-8">
+            Bu oyuncunun biten oyunu yok.
           </p>
         )}
       </div>
 
-      <div className="fixed bottom-0 left-0 right-0 bg-[#16213e] border-t border-[#2d3748] safe-bottom z-40">
-        <div className="max-w-lg mx-auto px-4 pt-3 pb-3">
-          {error && <p className="text-red-400 text-sm text-center mb-2">{error}</p>}
+      <div className="fixed bottom-0 left-0 right-0 bg-surface pb-safe z-40">
+        <div className="max-w-lg mx-auto px-4 pt-3">
+          {error && <p className="text-danger text-sm text-center mb-2">{error}</p>}
           <div className="flex gap-3">
             <button
               type="button"
               onClick={() => respond(false)}
               disabled={responding}
-              className="flex-1 h-12 bg-[#0f3460] disabled:opacity-50 text-[#a0aec0] font-semibold rounded-xl"
+              className="flex-1 h-14 bg-raised disabled:opacity-50 text-white font-medium rounded-2xl"
             >
-              Reddet
+              Ben değilim
             </button>
             <button
               type="button"
               onClick={() => respond(true)}
               disabled={responding}
-              className="flex-[2] h-12 bg-green-600 disabled:opacity-50 text-white font-bold rounded-xl"
+              className="flex-[2] h-14 bg-accent active:bg-accent-hover disabled:opacity-50 text-white text-lg font-semibold rounded-2xl"
             >
-              {responding ? '...' : 'Onayla ve Birleştir'}
+              {responding ? '...' : 'Evet, benim'}
             </button>
           </div>
         </div>

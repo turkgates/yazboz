@@ -9,13 +9,6 @@ export function parseTeamLabel(label: string): string[] {
   return label.split(' & ').map((s) => s.trim()).filter(Boolean)
 }
 
-export function getTeamPlayers(game: Game, teamName: string): string[] {
-  const teams = getTeams(game)
-  const found = teams.find((t) => teamLabel(t) === teamName)
-  if (found) return found
-  return parseTeamLabel(teamName)
-}
-
 export function isCezaliSettings(settings: GameSettings): settings is import('@/types').CezaliGameSettings {
   return 'colorMultipliers' in settings && settings.colorMultipliers !== undefined
 }
@@ -39,6 +32,16 @@ export function getWinnersCount(settings: GameSettings): number {
     return Math.max(1, Math.min(3, settings.winnersCount))
   }
   return 1
+}
+
+// Eşlide tek takım kazanır; teklide en az bir kişi kaybetmeli
+export function getEffectiveWinnersCount(game: Game): number {
+  if (isEsliGame(game)) return 1
+  return Math.min(getWinnersCount(game.settings), Math.max(1, game.players.length - 1))
+}
+
+export function getEntities(game: Game): string[] {
+  return isEsliGame(game) ? getTeams(game).map(teamLabel) : game.players
 }
 
 export function isCezaliGame(game: Game): boolean {
@@ -71,10 +74,9 @@ export function getGameTypeLabel(
   let typeLabel: string
   if (type === 'sayili_okey') typeLabel = 'Sayılı Okey'
   else if (type === '101_okey') typeLabel = '101 Okey'
-  else if (type === 'bankolu_cezali_okey') typeLabel = 'Bankolu Cezalı Okey'
+  else if (type === 'bankolu_cezali_okey') typeLabel = 'Bankolu Okey'
   else typeLabel = 'Cezalı Okey'
-  const subtypeLabel = subtype === 'esli' ? 'Eşli' : 'Tekli'
-  return `${typeLabel} • ${subtypeLabel}`
+  return subtype === 'esli' ? `Eşli ${typeLabel}` : typeLabel
 }
 
 export function isSayiliGame(game: Game): boolean {

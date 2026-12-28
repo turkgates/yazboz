@@ -1,9 +1,9 @@
 import { createFileRoute, useNavigate, redirect } from '@tanstack/react-router'
 import { useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
 import { supabase, signIn, resetPassword, fetchProfile } from '@/lib/supabase'
-import { Eye, EyeOff, Mail, Lock, ArrowRight, AlertCircle, CheckCircle } from 'lucide-react'
-import { LogoMark, Wordmark } from '@/components/Logo'
+import { AUTH_BUTTON, AuthLayout } from '@/components/layout/AuthLayout'
+import { PasswordField } from '@/components/ui/PasswordField'
+import { TextField } from '@/components/ui/TextField'
 
 export const Route = createFileRoute('/auth')({
   beforeLoad: async () => {
@@ -17,13 +17,18 @@ export const Route = createFileRoute('/auth')({
 
 type AuthMode = 'login' | 'register' | 'forgot'
 
+const COPY: Record<AuthMode, { title: string; text: string; submit: string }> = {
+  login: { title: 'Giriş yap', text: 'Yazbozun kaldığı yerden devam etsin.', submit: 'Giriş yap' },
+  register: { title: 'Hesap aç', text: 'Oyunların ve istatistiklerin kaybolmasın.', submit: 'Hesabımı aç' },
+  forgot: { title: 'Şifreni yenile', text: 'E-postana bir bağlantı gönderelim.', submit: 'Bağlantı gönder' },
+}
+
 function AuthPage() {
   const navigate = useNavigate()
   const [mode, setMode] = useState<AuthMode>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -41,14 +46,14 @@ function AuthPage() {
           console.error('Reset password error:', error)
           throw error
         }
-        setSuccess('Şifre sıfırlama bağlantısı email adresinize gönderildi.')
+        setSuccess('Bağlantı e-postana gönderildi.')
       } else if (mode === 'register') {
         if (password !== confirmPassword) {
-          setError('Şifreler eşleşmiyor.')
+          setError('İki şifre aynı değil.')
           return
         }
         if (password.length < 6) {
-          setError('Şifre en az 6 karakter olmalıdır.')
+          setError('Şifre en az 6 karakter olmalı.')
           return
         }
         const { data, error } = await supabase.auth.signUp({
@@ -90,13 +95,13 @@ function AuthPage() {
       }
     } catch (err: unknown) {
       console.error('Auth error:', err)
-      const message = err instanceof Error ? err.message : 'Bir hata oluştu.'
+      const message = err instanceof Error ? err.message : 'Bir hata oluştu, tekrar dene.'
       if (message.includes('Invalid login credentials')) {
-        setError('Email veya şifre hatalı.')
+        setError('E-posta ya da şifre yanlış.')
       } else if (message.includes('Email not confirmed')) {
-        setError('Email adresinizi doğrulamanız gerekiyor.')
+        setError('Önce e-postana gelen bağlantıyla adresini doğrula.')
       } else if (message.includes('User already registered')) {
-        setError('Bu email adresi zaten kayıtlı.')
+        setError('Bu e-posta zaten kayıtlı, giriş yap.')
       } else {
         setError(message)
       }
@@ -105,160 +110,72 @@ function AuthPage() {
     }
   }
 
-  const titles = {
-    login: 'Hoş Geldiniz',
-    register: 'Hesap Oluştur',
-    forgot: 'Şifremi Unuttum',
+  const changeMode = (next: AuthMode) => {
+    setMode(next)
+    setError('')
+    setSuccess('')
   }
 
-  const subtitles = {
-    login: 'Okey masasına dönelim!',
-    register: 'Yeni bir hesap oluşturun',
-    forgot: 'Email adresinizi girin',
-  }
+  const { title, text, submit } = COPY[mode]
 
   return (
-    <div className="min-h-dvh bg-[#1a1a2e] flex flex-col items-center justify-center px-4 py-8">
-      <motion.div
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mb-8 text-center"
-      >
-        <LogoMark size={88} className="mx-auto mb-4" />
-        <h1 className="text-4xl text-white">
-          <Wordmark />
-        </h1>
-        <p className="text-[#a0aec0] text-sm mt-2">Okey Skor Takibi</p>
-      </motion.div>
+    <AuthLayout title={title} text={text}>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+        <TextField
+          label="E-posta"
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="ornek@eposta.com"
+          autoComplete="email"
+          required
+        />
+        {mode !== 'forgot' && (
+          <PasswordField
+            label="Şifre"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={mode === 'register' ? 'En az 6 karakter' : undefined}
+            autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+          />
+        )}
+        {mode === 'register' && (
+          <PasswordField
+            label="Şifre, bir daha"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            autoComplete="new-password"
+          />
+        )}
 
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1 }}
-        className="w-full max-w-sm bg-[#16213e] rounded-2xl p-6 shadow-2xl border border-[#2d3748]"
-      >
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={mode}
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -20 }}
-            transition={{ duration: 0.2 }}
-          >
-            <h2 className="text-xl font-semibold text-white mb-1">{titles[mode]}</h2>
-            <p className="text-[#a0aec0] text-sm mb-6">{subtitles[mode]}</p>
+        {error && <p role="alert" className="text-danger">{error}</p>}
+        {success && <p role="status" className="text-minus">{success}</p>}
 
-            {error && (
-              <div className="flex items-center gap-2 bg-red-500/10 border border-red-500/30 rounded-xl p-3 mb-4">
-                <AlertCircle size={16} className="text-red-400 shrink-0" />
-                <p className="text-red-400 text-sm">{error}</p>
-              </div>
-            )}
+        <button type="submit" disabled={loading} className={AUTH_BUTTON}>
+          {loading ? 'Bekle...' : submit}
+        </button>
+      </form>
 
-            {success && (
-              <div className="flex items-center gap-2 bg-green-500/10 border border-green-500/30 rounded-xl p-3 mb-4">
-                <CheckCircle size={16} className="text-green-400 shrink-0" />
-                <p className="text-green-400 text-sm">{success}</p>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-              <div className="relative">
-                <Mail size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#718096]" />
-                <input
-                  type="email"
-                  placeholder="Email adresiniz"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  className="w-full bg-[#0f3460]/50 border border-[#2d3748] rounded-xl py-3 pl-10 pr-4 text-white placeholder-[#718096] focus:outline-none focus:border-[#e94560] transition-colors text-sm"
-                />
-              </div>
-
-              {mode !== 'forgot' && (
-                <div className="relative">
-                  <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#718096]" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    placeholder="Şifreniz"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    className="w-full bg-[#0f3460]/50 border border-[#2d3748] rounded-xl py-3 pl-10 pr-10 text-white placeholder-[#718096] focus:outline-none focus:border-[#e94560] transition-colors text-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#718096] hover:text-white transition-colors"
-                  >
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-              )}
-
-              {mode === 'register' && (
-                <div className="relative">
-                  <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#718096]" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    placeholder="Şifreyi tekrarla"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    required
-                    className="w-full bg-[#0f3460]/50 border border-[#2d3748] rounded-xl py-3 pl-10 pr-4 text-white placeholder-[#718096] focus:outline-none focus:border-[#e94560] transition-colors text-sm"
-                  />
-                </div>
-              )}
-
-              {mode === 'login' && (
-                <button
-                  type="button"
-                  onClick={() => { setMode('forgot'); setError(''); setSuccess('') }}
-                  className="text-[#e94560] text-xs text-right hover:underline"
-                >
-                  Şifremi unuttum
-                </button>
-              )}
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full bg-[#e94560] hover:bg-[#c73652] disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold py-3 rounded-xl flex items-center justify-center gap-2 transition-colors mt-1"
-              >
-                {loading ? (
-                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <>
-                    {mode === 'login' ? 'Giriş Yap' : mode === 'register' ? 'Kayıt Ol' : 'Gönder'}
-                    <ArrowRight size={16} />
-                  </>
-                )}
-              </button>
-            </form>
-          </motion.div>
-        </AnimatePresence>
-
-        <div className="mt-5 pt-5 border-t border-[#2d3748] text-center">
-          {mode === 'login' ? (
-            <p className="text-[#a0aec0] text-sm">
-              Hesabın yok mu?{' '}
-              <button
-                onClick={() => { setMode('register'); setError(''); setSuccess('') }}
-                className="text-[#e94560] font-medium hover:underline"
-              >
-                Kayıt Ol
-              </button>
-            </p>
-          ) : (
+      <div className="flex flex-col items-center gap-1">
+        {mode === 'login' ? (
+          <>
             <button
-              onClick={() => { setMode('login'); setError(''); setSuccess('') }}
-              className="text-[#a0aec0] text-sm hover:text-white transition-colors"
+              type="button"
+              onClick={() => changeMode('register')}
+              className="w-full h-14 rounded-2xl bg-surface active:bg-raised text-white text-lg font-medium"
             >
-              ← Giriş ekranına dön
+              Yeni hesap aç
             </button>
-          )}
-        </div>
-      </motion.div>
-    </div>
+            <button type="button" onClick={() => changeMode('forgot')} className="h-12 px-4 text-soft font-medium">
+              Şifremi unuttum
+            </button>
+          </>
+        ) : (
+          <button type="button" onClick={() => changeMode('login')} className="h-12 px-4 text-soft font-medium">
+            Hesabım var, giriş yap
+          </button>
+        )}
+      </div>
+    </AuthLayout>
   )
 }

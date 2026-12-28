@@ -19,6 +19,7 @@ interface OfflineStore {
   retryFailed: (userId: string) => void
   discardFailed: (userId: string) => void
   rememberGame: (game: Game, rounds: Round[]) => void
+  forgetGame: (gameId: string) => void
   setSyncing: (syncing: boolean) => void
   setNetworkDown: (down: boolean) => void
 }
@@ -71,6 +72,12 @@ export const useOfflineStore = create<OfflineStore>()(
             delete snapshots[snapshot.game.id]
             extra--
           }
+          return { snapshots }
+        }),
+
+      forgetGame: (gameId) =>
+        set((s) => {
+          const { [gameId]: _removed, ...snapshots } = s.snapshots
           return { snapshots }
         }),
 

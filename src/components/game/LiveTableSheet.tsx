@@ -8,7 +8,7 @@ import {
   removeLiveParticipant,
   type LiveParticipant,
 } from '@/lib/liveTable'
-import { EntrySheet } from '@/components/game/RoundEntryParts'
+import { Sheet } from '@/components/ui/Sheet'
 import { ShareCodeBlock } from '@/components/ShareCodeBlock'
 import { PlayerAvatar } from '@/components/PlayerAvatar'
 import type { Game } from '@/types'
@@ -73,12 +73,12 @@ export function LiveTableSheet({ game, onClose }: { game: Game; onClose: () => v
     : ''
 
   return (
-    <EntrySheet title="Canlı Masa" onClose={onClose}>
-      {error && <p className="text-[#f5a623] text-sm text-center py-2">{error}</p>}
+    <Sheet title="Canlı masa" onClose={onClose}>
+      {error && <p className="text-gold text-center py-2">{error}</p>}
 
       {!code && !error && (
         <div className="flex justify-center py-8">
-          <div className="w-8 h-8 border-4 border-[#e94560] border-t-transparent rounded-full animate-spin" />
+          <div className="w-8 h-8 border-4 border-accent border-t-transparent rounded-full animate-spin" />
         </div>
       )}
 
@@ -94,34 +94,32 @@ export function LiveTableSheet({ game, onClose }: { game: Game; onClose: () => v
 
       {code && (
         <section>
-          <p className="text-[#a0aec0] text-sm font-medium mb-1.5">
-            Masadakiler ({participants.length})
-          </p>
+          <p className="text-white text-lg font-semibold mb-3">Masadakiler</p>
           {participants.length === 0 ? (
-            <p className="text-[#718096] text-sm">Henüz kimse katılmadı.</p>
+            <p className="text-soft">Henüz kimse katılmadı.</p>
           ) : (
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-4">
               {participants.map((participant) => {
                 const name = participant.profile?.display_name ?? 'İsimsiz'
                 return (
                   <div
                     key={participant.id}
-                    className="bg-[#0f3460]/40 border border-[#2d3748] rounded-xl px-3 py-2 flex items-center gap-3"
+                    className="flex items-center gap-4"
                   >
-                    <PlayerAvatar name={name} avatarUrl={participant.profile?.avatar_url} size={32} />
+                    <PlayerAvatar name={name} avatarUrl={participant.profile?.avatar_url} size={56} />
                     <div className="flex-1 min-w-0">
-                      <p className="text-white text-sm font-medium truncate">{name}</p>
-                      <p className="text-[#718096] text-xs truncate">
-                        {participant.player_name ? `${participant.player_name} koltuğunda` : 'İzliyor'}
+                      <p className="text-white font-medium truncate">{name}</p>
+                      <p className="text-muted text-sm truncate">
+                        {participant.player_name ? `${participant.player_name} yerinde` : 'İzliyor'}
                       </p>
                     </div>
                     <button
                       type="button"
                       aria-label={`${name} masadan çıkar`}
                       onClick={() => handleRemove(participant)}
-                      className="w-8 h-8 flex items-center justify-center rounded-lg text-[#718096] shrink-0"
+                      className="w-11 h-11 rounded-full flex items-center justify-center text-soft shrink-0"
                     >
-                      <X size={16} />
+                      <X size={20} />
                     </button>
                   </div>
                 )
@@ -130,6 +128,6 @@ export function LiveTableSheet({ game, onClose }: { game: Game; onClose: () => v
           )}
         </section>
       )}
-    </EntrySheet>
+    </Sheet>
   )
 }

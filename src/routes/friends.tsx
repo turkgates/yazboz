@@ -1,6 +1,6 @@
 import { createFileRoute, Link, redirect } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence } from 'framer-motion'
 import { ChevronRight, UserPlus } from 'lucide-react'
 import { getSessionUser, getLocalSession } from '@/lib/supabase'
 import {
@@ -31,8 +31,11 @@ import {
 } from '@/lib/statsUtils'
 import { AddFriendSheet } from '@/components/friends/AddFriendSheet'
 import { MergeRequestModal } from '@/components/MergeRequestModal'
+import { AvatarStack } from '@/components/AvatarGroup'
 import { PlayerAvatar } from '@/components/PlayerAvatar'
-import { BackButton } from '@/components/layout/BackButton'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { useSavedPlayers } from '@/hooks/useSavedPlayers'
+import { HeaderAction, PageHeader } from '@/components/layout/PageHeader'
 import type { Friend, FriendRequest, Game, MergeRequest, Profile, Round } from '@/types'
 
 export const Route = createFileRoute('/friends')({
@@ -44,6 +47,7 @@ export const Route = createFileRoute('/friends')({
 })
 
 function FriendsPage() {
+  const { players } = useSavedPlayers()
   const [userId, setUserId] = useState('')
   const [profile, setProfile] = useState<Profile | null>(null)
   const [friends, setFriends] = useState<Friend[]>([])
@@ -169,194 +173,145 @@ function FriendsPage() {
   const incomingIds = useMemo(() => new Set(pending.map((r) => r.sender_id)), [pending])
 
   return (
-    <div className="min-h-dvh bg-[#1a1a2e] flex flex-col pb-24">
-      <div className="bg-[#16213e] border-b border-[#2d3748] px-4 pt-safe-top">
-        <div className="flex items-center justify-between py-3 max-w-lg mx-auto">
-          <BackButton className="w-9 h-9 justify-center" />
-          <h1 className="text-white font-bold">Arkadaşlarım</h1>
-          <button
-            type="button"
-            onClick={() => setShowAdd(true)}
-            aria-label="Arkadaş Ekle"
-            className="w-9 h-9 flex items-center justify-center rounded-xl bg-[#e94560] text-white"
-          >
-            <UserPlus size={17} />
-          </button>
-        </div>
-      </div>
+    <div className="min-h-dvh bg-page flex flex-col pb-28">
+      <PageHeader title="Arkadaşlarım" back={false}>
+        <HeaderAction
+          label="Arkadaş ekle"
+          tone="accent"
+          icon={<UserPlus size={20} />}
+          onClick={() => setShowAdd(true)}
+        />
+      </PageHeader>
 
-      <div className="flex-1 px-4 py-5 max-w-lg mx-auto w-full flex flex-col gap-5">
+      <div className="flex-1 px-4 pt-2 max-w-lg mx-auto w-full flex flex-col gap-4">
         {loading ? (
           <div className="flex justify-center py-16">
-            <div className="w-8 h-8 border-4 border-[#e94560] border-t-transparent rounded-full animate-spin" />
+            <div className="w-8 h-8 border-4 border-accent border-t-transparent rounded-full animate-spin" />
           </div>
         ) : (
           <>
-            {error && <p className="text-red-400 text-sm text-center">{error}</p>}
+            {error && <p className="text-danger text-center">{error}</p>}
 
-            {pending.length > 0 && (
-              <section>
-                <h2 className="text-[#f5a623] text-xs font-semibold uppercase tracking-wider mb-2">
-                  Bekleyen İstekler ({pending.length})
-                </h2>
-                <div className="flex flex-col gap-2">
-                  {pending.map((req) => (
-                    <div
-                      key={req.id}
-                      className="bg-[#16213e] border border-[#f5a623]/30 rounded-xl p-3 flex items-center gap-3"
-                    >
-                      <PlayerAvatar
-                        name={req.sender_profile?.display_name ?? '?'}
-                        avatarUrl={req.sender_profile?.avatar_url}
-                        size={40}
-                      />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-white text-sm font-medium truncate">
-                          {req.sender_profile?.display_name}
-                        </p>
-                        <p className="text-[#718096] text-xs truncate">@{req.sender_profile?.username}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleRespond(req, false)}
-                        disabled={!!respondingId}
-                        className="h-9 px-3 bg-[#0f3460] disabled:opacity-50 rounded-lg text-xs text-[#a0aec0] font-semibold"
-                      >
-                        Reddet
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRespond(req, true)}
-                        disabled={!!respondingId}
-                        className="h-9 px-3 bg-green-600 disabled:opacity-50 rounded-lg text-xs text-white font-bold"
-                      >
-                        Kabul Et
-                      </button>
-                    </div>
-                  ))}
+            {pending.map((req) => (
+              <section key={req.id} className="bg-surface rounded-3xl p-4">
+                <div className="flex items-center gap-4">
+                  <PlayerAvatar
+                    name={req.sender_profile?.display_name ?? '?'}
+                    avatarUrl={req.sender_profile?.avatar_url}
+                    size={64}
+                  />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-gold text-sm font-medium">Arkadaşlık isteği</p>
+                    <p className="text-white text-lg font-semibold truncate">{req.sender_profile?.display_name}</p>
+                    <p className="text-muted text-sm truncate">@{req.sender_profile?.username}</p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2 mt-4">
+                  <button
+                    type="button"
+                    onClick={() => handleRespond(req, false)}
+                    disabled={!!respondingId}
+                    className="h-12 rounded-xl bg-raised disabled:opacity-50 text-white font-medium"
+                  >
+                    Reddet
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRespond(req, true)}
+                    disabled={!!respondingId}
+                    className="h-12 rounded-xl bg-accent disabled:opacity-50 text-white font-semibold"
+                  >
+                    Kabul et
+                  </button>
                 </div>
               </section>
-            )}
+            ))}
 
-            {mergeApprovals.length > 0 && (
-              <section>
-                <h2 className="text-[#f5a623] text-xs font-semibold uppercase tracking-wider mb-2">
-                  Birleştirme Onayları ({mergeApprovals.length})
-                </h2>
-                <div className="flex flex-col gap-2">
-                  {mergeApprovals.map((req) => (
-                    <Link
-                      key={req.id}
-                      to="/merge-request/$requestId"
-                      params={{ requestId: req.id }}
-                      className="bg-[#16213e] border border-[#f5a623]/30 rounded-xl p-3 flex items-center gap-3"
-                    >
-                      <PlayerAvatar
-                        name={req.requester_profile?.display_name ?? '?'}
-                        avatarUrl={req.requester_profile?.avatar_url}
-                        size={40}
-                      />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-white text-sm font-medium truncate">
-                          {req.requester_profile?.display_name}
-                        </p>
-                        <p className="text-[#718096] text-xs truncate">"{req.local_player_name}" oyuncusu</p>
-                      </div>
-                      <span className="shrink-0 text-[#f5a623] text-xs font-bold">İncele</span>
-                      <ChevronRight size={16} className="text-[#f5a623] shrink-0" />
-                    </Link>
-                  ))}
-                </div>
-              </section>
-            )}
+            {mergeApprovals.map((req) => (
+              <Link
+                key={req.id}
+                to="/merge-request/$requestId"
+                params={{ requestId: req.id }}
+                className="bg-surface active:bg-raised rounded-3xl p-4 flex items-center gap-4"
+              >
+                <PlayerAvatar
+                  name={req.requester_profile?.display_name ?? '?'}
+                  avatarUrl={req.requester_profile?.avatar_url}
+                  size={64}
+                />
+                <span className="flex-1 min-w-0">
+                  <span className="block text-gold text-sm font-medium">Onayını bekliyor</span>
+                  <span className="block text-white font-medium leading-snug">
+                    {req.requester_profile?.display_name}, "{req.local_player_name}" oyuncusunun sen olduğunu söylüyor
+                  </span>
+                </span>
+                <ChevronRight size={18} className="text-gold shrink-0" />
+              </Link>
+            ))}
 
             {friends.length === 0 ? (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                className="flex flex-col items-center gap-3 py-10 text-center"
-              >
-                <div className="text-5xl">🤝</div>
-                <p className="text-white font-semibold">Henüz arkadaşın yok</p>
-                <p className="text-[#718096] text-sm max-w-64">
-                  Arkadaşlarını ekle, oyunlarınızı ve istatistiklerinizi karşılaştır.
-                </p>
+              <EmptyState title="Henüz arkadaşın yok" text="Arkadaşlarını ekle, kim daha çok kazanmış karşılaştırın.">
                 <button
                   type="button"
                   onClick={() => setShowAdd(true)}
-                  className="mt-1 bg-[#e94560] text-white font-bold px-5 py-3 rounded-xl text-sm"
+                  className="h-14 rounded-2xl bg-accent active:bg-accent-hover text-white text-lg font-semibold"
                 >
-                  Arkadaş Ekle
+                  Arkadaş ekle
                 </button>
-              </motion.div>
+              </EmptyState>
             ) : (
-              <section>
-                <h2 className="text-[#a0aec0] text-xs font-semibold uppercase tracking-wider mb-2">
-                  Arkadaşlar ({friends.length})
-                </h2>
-                <div className="flex flex-col gap-2">
-                  {sortedFriends.map((friend, i) => {
-                    const summary = summaries[friend.friend_id]
-                    return (
-                      <motion.div
-                        key={friend.id}
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: i * 0.03 }}
-                      >
-                        <Link
-                          to="/friend/$friendId"
-                          params={{ friendId: friend.friend_id }}
-                          className="bg-[#16213e] border border-[#2d3748] hover:border-[#e94560]/40 rounded-xl p-3 flex items-center gap-3 transition-colors"
-                        >
-                          <PlayerAvatar
-                            name={friend.friend_profile?.display_name ?? '?'}
-                            avatarUrl={friend.friend_profile?.avatar_url}
-                            size={44}
-                          />
-                          <div className="flex-1 min-w-0">
-                            <p className="text-white font-medium truncate">
-                              {friend.friend_profile?.display_name ?? 'İsimsiz'}
-                            </p>
-                            <p className="text-[#718096] text-xs truncate">
-                              {!games
-                                ? `@${friend.friend_profile?.username ?? ''}`
-                                : summary?.played
-                                  ? `${summary.played} oyun · %${summary.winRate} kazanma`
-                                  : 'Henüz oyun yok'}
-                            </p>
-                          </div>
-                          {!!summary?.together && (
-                            <HeadToHeadPill myWins={summary.myWins} friendWins={summary.friendWins} />
-                          )}
-                          <ChevronRight size={16} className="text-[#718096] shrink-0" />
-                        </Link>
-                      </motion.div>
-                    )
-                  })}
-                </div>
-              </section>
+              <div className="bg-surface rounded-3xl overflow-hidden divide-y divide-line/60">
+                {sortedFriends.map((friend) => {
+                  const summary = summaries[friend.friend_id]
+                  return (
+                    <Link
+                      key={friend.id}
+                      to="/friend/$friendId"
+                      params={{ friendId: friend.friend_id }}
+                      className="min-h-22 px-4 py-3 flex items-center gap-4 active:bg-raised"
+                    >
+                      <PlayerAvatar
+                        name={friend.friend_profile?.display_name ?? '?'}
+                        avatarUrl={friend.friend_profile?.avatar_url}
+                        size={60}
+                      />
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-white text-lg font-medium truncate">
+                          {friend.friend_profile?.display_name ?? 'İsimsiz'}
+                        </span>
+                        <span className="block text-muted text-sm truncate">
+                          {!games
+                            ? `@${friend.friend_profile?.username ?? ''}`
+                            : summary?.played
+                              ? `${summary.played} oyun, kazanma %${summary.winRate}`
+                              : 'Henüz oyun yok'}
+                        </span>
+                      </span>
+                      {!!summary?.together && (
+                        <HeadToHead myWins={summary.myWins} friendWins={summary.friendWins} />
+                      )}
+                      <ChevronRight size={18} className="text-muted shrink-0" />
+                    </Link>
+                  )
+                })}
+              </div>
             )}
 
             {sent.length > 0 && (
               <section>
-                <h2 className="text-[#a0aec0] text-xs font-semibold uppercase tracking-wider mb-2">
-                  Gönderilen İstekler ({sent.length})
-                </h2>
-                <div className="flex flex-col gap-2">
+                <h2 className="text-white text-lg font-semibold mb-3 px-1">Yanıt bekleyenler</h2>
+                <div className="bg-surface rounded-3xl overflow-hidden divide-y divide-line/60">
                   {sent.map((req) => (
-                    <div
-                      key={req.id}
-                      className="bg-[#16213e] border border-[#2d3748] rounded-xl p-3 flex items-center gap-3 opacity-70"
-                    >
+                    <div key={req.id} className="min-h-18 px-4 py-3 flex items-center gap-4">
                       <PlayerAvatar
                         name={req.receiver_profile?.display_name ?? '?'}
                         avatarUrl={req.receiver_profile?.avatar_url}
-                        size={36}
+                        size={48}
+                        className="opacity-60"
                       />
                       <div className="flex-1 min-w-0">
-                        <p className="text-white text-sm truncate">{req.receiver_profile?.display_name}</p>
-                        <p className="text-[#718096] text-xs">Yanıt bekleniyor</p>
+                        <p className="text-soft font-medium truncate">{req.receiver_profile?.display_name}</p>
+                        <p className="text-muted text-sm">İstek gönderildi</p>
                       </div>
                     </div>
                   ))}
@@ -364,16 +319,19 @@ function FriendsPage() {
               </section>
             )}
 
-            <Link
-              to="/players"
-              className="bg-[#16213e] border border-[#2d3748] rounded-xl p-3 flex items-center gap-3"
-            >
-              <span className="w-10 h-10 rounded-full bg-[#0f3460] flex items-center justify-center text-lg shrink-0">👤</span>
+            <Link to="/players" className="bg-surface active:bg-raised rounded-3xl p-4 flex items-center gap-4">
               <span className="flex-1 min-w-0">
-                <span className="block text-white text-sm font-medium">Kayıtlı oyuncular</span>
-                <span className="block text-[#718096] text-xs truncate">Uygulamayı kullanmayan oyuncular</span>
+                <span className="block text-white font-medium">Kayıtlı oyuncular</span>
+                <span className="block text-muted text-sm">Görünümlerini sen seçersin</span>
               </span>
-              <ChevronRight size={16} className="text-[#718096] shrink-0" />
+              <AvatarStack
+                faces={players
+                  .filter((p) => !p.linked_user_id)
+                  .slice(0, 3)
+                  .map((p) => ({ name: p.name, avatarUrl: p.avatar_url }))}
+                size={44}
+              />
+              <ChevronRight size={18} className="text-muted shrink-0" />
             </Link>
           </>
         )}
@@ -407,20 +365,16 @@ function FriendsPage() {
   )
 }
 
-function HeadToHeadPill({ myWins, friendWins }: { myWins: number; friendWins: number }) {
-  const tone =
-    myWins > friendWins
-      ? 'bg-green-500/15 text-green-400'
-      : myWins < friendWins
-        ? 'bg-red-500/15 text-red-400'
-        : 'bg-[#0f3460] text-[#a0aec0]'
-
+// Birlikte oynanan oyunlarda ben - o
+function HeadToHead({ myWins, friendWins }: { myWins: number; friendWins: number }) {
   return (
-    <span
-      title="Birlikte oynadığınız oyunlarda sen - o"
-      className={`shrink-0 px-2 h-7 rounded-lg flex items-center text-sm font-bold tabular-nums ${tone}`}
-    >
-      {myWins}–{friendWins}
+    <span className="text-center shrink-0">
+      <span className="block text-white font-score font-bold text-2xl leading-none tabular-nums">
+        {myWins}–{friendWins}
+      </span>
+      <span className="block text-muted text-xs mt-1">
+        {myWins > friendWins ? 'öndesin' : myWins < friendWins ? 'geridesin' : 'eşit'}
+      </span>
     </span>
   )
 }

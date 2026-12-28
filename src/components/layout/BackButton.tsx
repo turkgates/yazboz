@@ -12,10 +12,11 @@ export function BackButton({ showLabel = false, className = '' }: BackButtonProp
   return (
     <button
       type="button"
+      aria-label="Geri"
       onClick={() => router.history.back()}
-      className={`flex items-center gap-1.5 text-[#a0aec0] hover:text-white transition-colors ${className}`}
+      className={`flex items-center gap-1.5 text-soft hover:text-white transition-colors ${className}`}
     >
-      <ArrowLeft size={18} />
+      <ArrowLeft size={22} />
       {showLabel && <span className="text-sm font-medium">Geri</span>}
     </button>
   )

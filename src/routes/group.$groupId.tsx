@@ -1,6 +1,6 @@
 import { createFileRoute, Link, redirect, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence } from 'framer-motion'
 import { ChevronRight, LogOut, Play, Trash2, UserMinus, UserPlus } from 'lucide-react'
 import { supabase, getSessionUser, getLocalSession } from '@/lib/supabase'
 import {
@@ -14,17 +14,22 @@ import {
 } from '@/lib/socialSupabase'
 import {
   computeGroupStats,
-  getGroupGameWinners,
-  type GroupMemberStats,
   type GroupRecord,
 } from '@/lib/groupStatsUtils'
 import { formatDistanceToNow } from '@/lib/dateUtils'
-import { getGameBadgeLabel, matchesGameFilter, type GameFilterKey } from '@/lib/gameTypes'
+import { matchesGameFilter, type GameFilterKey } from '@/lib/gameTypes'
 import type { Friend, Game, Group, GroupMember, Round } from '@/types'
-import { BackButton } from '@/components/layout/BackButton'
+import { Segmented } from '@/components/ui/Segmented'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { GameResultModal } from '@/components/GameResultModal'
 import { InviteSheet } from '@/components/groups/InviteSheet'
+import { FinishedGameRow } from '@/components/home/GameCards'
+import { AvatarStack } from '@/components/AvatarGroup'
 import { PlayerAvatar } from '@/components/PlayerAvatar'
+import { RankingCard } from '@/components/RankingCard'
+import { ConfirmDialog } from '@/components/ui/Sheet'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { KnownFaces, useSavedPlayers } from '@/hooks/useSavedPlayers'
 
 export const Route = createFileRoute('/group/$groupId')({
   beforeLoad: async () => {
@@ -37,11 +42,11 @@ export const Route = createFileRoute('/group/$groupId')({
 type Tab = 'ranking' | 'records' | 'games' | 'members'
 type TypeFilter = GameFilterKey | 'all'
 
-const TABS: { key: Tab; label: string }[] = [
-  { key: 'ranking', label: 'Sıralama' },
-  { key: 'records', label: 'Enler' },
-  { key: 'games', label: 'Oyunlar' },
-  { key: 'members', label: 'Üyeler' },
+const TABS: { value: Tab; label: string }[] = [
+  { value: 'ranking', label: 'Sıralama' },
+  { value: 'records', label: 'Enler' },
+  { value: 'games', label: 'Oyunlar' },
+  { value: 'members', label: 'Üyeler' },
 ]
 
 const TYPE_FILTERS: { key: GameFilterKey; label: string }[] = [
@@ -51,10 +56,9 @@ const TYPE_FILTERS: { key: GameFilterKey; label: string }[] = [
   { key: '101', label: '101' },
 ]
 
-const MEDALS = ['🥇', '🥈', '🥉']
 const GAMES_PAGE_SIZE = 10
 const MAX_GROUP_MEMBERS = 10
-const HERO_AVATAR_LIMIT = 6
+const HERO_AVATAR_LIMIT = 5
 
 interface ConfirmAction {
   title: string
@@ -64,6 +68,7 @@ interface ConfirmAction {
 }
 
 function GroupDetailPage() {
+  useSavedPlayers()
   const { groupId } = Route.useParams()
   const navigate = useNavigate()
 
@@ -160,8 +165,8 @@ function GroupDetailPage() {
   const askLeave = () => {
     setActionError('')
     setConfirm({
-      title: 'Gruptan ayrıl',
-      body: `${group?.name} grubundan ayrılmak istediğine emin misin? Diğer üyelere bildirim gider.`,
+      title: `${group?.name} grubundan ayrılıyor musun?`,
+      body: 'Diğer üyelere bildirim gider.',
       label: 'Ayrıl',
       run: async () => {
         const { error } = await leaveGroup(groupId, userId)
@@ -174,8 +179,8 @@ function GroupDetailPage() {
   const askRemove = (member: GroupMember) => {
     setActionError('')
     setConfirm({
-      title: 'Üyeyi çıkar',
-      body: `${member.profiles?.display_name ?? 'Bu üye'} gruptan çıkarılacak ve kendisine bildirim gidecek.`,
+      title: `${member.profiles?.display_name ?? 'Bu üye'} gruptan çıksın mı?`,
+      body: 'Kendisine bildirim gider.',
       label: 'Çıkar',
       run: async () => {
         await removeGroupMember(member.id)
@@ -187,8 +192,8 @@ function GroupDetailPage() {
   const askDelete = () => {
     setActionError('')
     setConfirm({
-      title: 'Grubu sil',
-      body: `${group?.name} grubu herkes için silinecek. Oyunlar silinmez ama grup sıralaması kaybolur. Bu işlem geri alınamaz.`,
+      title: `${group?.name} silinsin mi?`,
+      body: 'Grup herkes için silinir ve geri alınamaz. Oyunlar durur, grup sıralaması kaybolur.',
       label: 'Sil',
       run: async () => {
         const { error } = await supabase
@@ -204,20 +209,20 @@ function GroupDetailPage() {
 
   if (loading) {
     return (
-      <div className="min-h-dvh bg-[#1a1a2e] flex items-center justify-center">
-        <div className="w-10 h-10 border-4 border-[#e94560] border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-dvh bg-page flex items-center justify-center">
+        <div className="w-10 h-10 border-4 border-accent border-t-transparent rounded-full animate-spin" />
       </div>
     )
   }
 
   if (!group) {
     return (
-      <div className="min-h-dvh bg-[#1a1a2e] flex flex-col items-center justify-center gap-4 px-6 text-center">
+      <div className="min-h-dvh bg-page flex flex-col items-center justify-center gap-4 px-6 text-center">
         <p className="text-white">
           {loadError ? 'Grup yüklenemedi. Bağlantını kontrol edip tekrar dene.' : 'Grup bulunamadı'}
         </p>
-        <Link to="/groups" className="text-[#e94560] font-semibold">
-          Gruplara Dön
+        <Link to="/groups" className="text-accent-bright font-semibold">
+          Gruplara dön
         </Link>
       </div>
     )
@@ -227,387 +232,266 @@ function GroupDetailPage() {
   const hasGames = games.length > 0
 
   return (
-    <div className="min-h-dvh bg-[#1a1a2e] flex flex-col pb-24">
-      <div className="bg-[#16213e] border-b border-[#2d3748] px-4 pt-safe-top">
-        <div className="flex items-center justify-between py-3 max-w-lg mx-auto gap-2">
-          <BackButton className="w-9 h-9 justify-center shrink-0" />
-          <h1 className="text-white font-bold truncate">{group.name}</h1>
-          <div className="w-9 shrink-0" />
-        </div>
-      </div>
+    <KnownFaces value={memberInputs}>
+      <div className="min-h-dvh bg-page flex flex-col pb-28">
+        <PageHeader title={group.name} />
 
-      <div className="flex-1 px-4 py-4 max-w-lg mx-auto w-full flex flex-col gap-4">
-        <motion.section
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-gradient-to-br from-[#e94560]/20 via-[#0f3460] to-[#16213e] border border-[#2d3748] rounded-2xl p-4"
-        >
-          <div className="flex items-center gap-3">
-            <div className="flex shrink-0">
-              {memberInputs.slice(0, HERO_AVATAR_LIMIT).map((member, i) => (
-                <PlayerAvatar
-                  key={member.userId}
-                  name={member.name}
-                  avatarUrl={member.avatarUrl}
-                  size={36}
-                  className={i > 0 ? '-ml-2.5' : ''}
-                />
-              ))}
-            </div>
-            <div className="min-w-0">
-              <p className="text-white text-sm font-semibold">
-                {members.length} üye · {games.length} oyun
-              </p>
-              <p className="text-[#a0aec0] text-xs truncate">
-                {hasGames && stats.lastPlayedAt
-                  ? `Son oyun ${formatDistanceToNow(games[0].finished_at ?? games[0].created_at)}`
-                  : 'Henüz oyun yok'}
-              </p>
-            </div>
-          </div>
-          <div className="grid grid-cols-[1fr_auto] gap-2 mt-3">
-            <Link
-              to="/new-game"
-              search={{ group: group.id }}
-              className="h-11 rounded-xl bg-[#e94560] text-white text-sm font-bold flex items-center justify-center gap-2"
-            >
-              <Play size={16} />
-              Grupla Oyun Başlat
-            </Link>
-            <button
-              type="button"
-              onClick={() => setShowInvite(true)}
-              className="h-11 px-4 rounded-xl bg-white/10 text-white text-sm font-semibold flex items-center justify-center gap-2"
-            >
-              <UserPlus size={16} />
-              Davet Et
-            </button>
-          </div>
-        </motion.section>
-
-        <div className="flex bg-[#16213e] border border-[#2d3748] rounded-xl p-1">
-          {TABS.map(({ key, label }) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={tab === key}
-              onClick={() => setTab(key)}
-              className={`flex-1 h-9 rounded-lg text-sm font-semibold transition-colors ${
-                tab === key ? 'bg-[#e94560] text-white' : 'text-[#718096]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {tab !== 'members' && availableTypes.length > 1 && (
-          <div className="flex gap-2 overflow-x-auto -mx-4 px-4 pb-0.5">
-            {[{ key: 'all' as TypeFilter, label: 'Tümü' }, ...availableTypes].map(({ key, label }) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={typeFilter === key}
-                onClick={() => {
-                  setTypeFilter(key)
-                  setVisibleGames(GAMES_PAGE_SIZE)
-                }}
-                className={`px-3 h-8 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
-                  typeFilter === key ? 'bg-[#2d3748] text-white' : 'bg-[#16213e] text-[#718096]'
-                }`}
+        <div className="flex-1 px-4 pt-2 max-w-lg mx-auto w-full flex flex-col gap-4">
+          <section className="flex flex-col items-center text-center">
+            <AvatarStack
+              faces={memberInputs.slice(0, HERO_AVATAR_LIMIT)}
+              size={memberInputs.length > 3 ? 72 : 88}
+              ring="ring-page"
+            />
+            <p className="text-white text-lg font-medium mt-4">
+              {members.length} üye, {games.length} oyun
+            </p>
+            <p className="text-soft text-sm">
+              {games.length > 0
+                ? `Son oyun ${formatDistanceToNow(games[0].finished_at ?? games[0].created_at)}`
+                : 'Henüz oyun yok'}
+            </p>
+            <div className="w-full grid grid-cols-[1fr_auto] gap-2 mt-4">
+              <Link
+                to="/new-game"
+                search={{ group: group.id }}
+                className="h-14 rounded-2xl bg-accent active:bg-accent-hover text-white text-lg font-semibold flex items-center justify-center gap-2"
               >
-                {label}
+                <Play size={18} fill="currentColor" />
+                Bu grupla oyna
+              </Link>
+              <button
+                type="button"
+                onClick={() => setShowInvite(true)}
+                className="h-14 px-5 rounded-2xl bg-surface active:bg-raised text-white font-medium flex items-center justify-center gap-2"
+              >
+                <UserPlus size={18} />
+                Davet et
               </button>
-            ))}
-          </div>
-        )}
-
-        {tab === 'ranking' &&
-          (hasGames ? (
-            <>
-              <div className="grid grid-cols-4 gap-2">
-                <SummaryTile label="Oyun" value={stats.games} />
-                <SummaryTile label="El" value={stats.rounds} />
-                <SummaryTile label="Okey" value={stats.okeyThrows} />
-                <SummaryTile label="Yakma" value={stats.okeyBurns} />
-              </div>
-              <div className="flex flex-col gap-2">
-                {stats.members.map((member, index) => (
-                  <RankingRow
-                    key={member.userId}
-                    member={member}
-                    index={index}
-                    maxWins={stats.members[0]?.wins ?? 0}
-                    isMe={member.userId === userId}
-                    isFriend={friendIds.has(member.userId)}
-                    isOwner={member.userId === group.owner_id}
-                  />
-                ))}
-              </div>
-            </>
-          ) : (
-            <NoGames />
-          ))}
-
-        {tab === 'records' &&
-          (hasGames ? (
-            <div className="flex flex-col gap-5">
-              <RecordSection title="En iyiler" records={stats.bestRecords} onOpenGame={setSelectedGameId} />
-              <RecordSection title="En kötüler" records={stats.worstRecords} onOpenGame={setSelectedGameId} />
-              <RecordSection title="Grup" records={stats.gameRecords} onOpenGame={setSelectedGameId} />
             </div>
-          ) : (
-            <NoGames />
-          ))}
+          </section>
 
-        {tab === 'games' &&
-          (hasGames ? (
-            <div className="flex flex-col gap-2">
-              {filteredGames.slice(0, visibleGames).map((game) => (
-                <GameRow
-                  key={game.id}
-                  game={game}
-                  rounds={roundsByGame[game.id] ?? []}
-                  onClick={() => setSelectedGameId(game.id)}
-                />
+          <Segmented options={TABS} value={tab} onChange={setTab} />
+
+          {tab !== 'members' && availableTypes.length > 1 && (
+            <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4">
+              {[{ key: 'all' as TypeFilter, label: 'Tümü' }, ...availableTypes].map(({ key, label }) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={typeFilter === key}
+                  onClick={() => {
+                    setTypeFilter(key)
+                    setVisibleGames(GAMES_PAGE_SIZE)
+                  }}
+                  className={`h-11 px-4 rounded-full font-medium shrink-0 ${
+                    typeFilter === key ? 'bg-tile text-tile-ink' : 'bg-surface text-soft'
+                  }`}
+                >
+                  {label}
+                </button>
               ))}
-              {visibleGames < filteredGames.length && (
+            </div>
+          )}
+
+          {tab === 'ranking' &&
+            (hasGames ? (
+              <>
+                <RankingCard
+                  entries={stats.members.map((member) => {
+                    const isMe = member.userId === userId
+                    const isFriend = friendIds.has(member.userId)
+                    return {
+                      key: member.userId,
+                      name: member.name,
+                      faces: [member],
+                      wins: member.wins,
+                      detail: member.games > 0 ? `${member.games} oyun, %${member.winRate}` : 'Oyun yok',
+                      isMe,
+                      onClick: isMe
+                        ? () => navigate({ to: '/profile', search: { tab: 'stats' } })
+                        : isFriend
+                          ? () => navigate({ to: '/friend/$friendId', params: { friendId: member.userId } })
+                          : undefined,
+                    }
+                  })}
+                />
+                <div className="grid grid-cols-4 bg-surface rounded-3xl py-4">
+                  <SummaryTile label="Oyun" value={stats.games} />
+                  <SummaryTile label="El" value={stats.rounds} />
+                  <SummaryTile label="Okey" value={stats.okeyThrows} />
+                  <SummaryTile label="Yakma" value={stats.okeyBurns} />
+                </div>
+              </>
+            ) : (
+              <NoGames />
+            ))}
+
+          {tab === 'records' &&
+            (hasGames ? (
+              <div className="flex flex-col gap-5">
+                <RecordSection title="En iyiler" records={stats.bestRecords} onOpenGame={setSelectedGameId} />
+                <RecordSection title="En kötüler" records={stats.worstRecords} onOpenGame={setSelectedGameId} />
+                <RecordSection title="Grup" records={stats.gameRecords} onOpenGame={setSelectedGameId} />
+              </div>
+            ) : (
+              <NoGames />
+            ))}
+
+          {tab === 'games' &&
+            (hasGames ? (
+              <div>
+                <div className="bg-surface rounded-3xl overflow-hidden divide-y divide-line/60">
+                  {filteredGames.slice(0, visibleGames).map((game) => (
+                    <FinishedGameRow
+                      key={game.id}
+                      game={game}
+                      rounds={roundsByGame[game.id] ?? []}
+                      onClick={() => setSelectedGameId(game.id)}
+                    />
+                  ))}
+                </div>
+                {visibleGames < filteredGames.length && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleGames((v) => v + GAMES_PAGE_SIZE)}
+                    className="w-full h-12 mt-1 text-soft font-medium"
+                  >
+                    Daha eskiler
+                  </button>
+                )}
+              </div>
+            ) : (
+              <NoGames />
+            ))}
+
+          {tab === 'members' && (
+            <div className="flex flex-col gap-4">
+              <button
+                type="button"
+                onClick={() => setShowInvite(true)}
+                className="bg-surface active:bg-raised rounded-3xl p-4 flex items-center justify-between gap-3 text-left"
+              >
+                <span className="min-w-0">
+                  <span className="block text-muted text-sm">Davet kodu</span>
+                  <span className="block text-white font-score text-3xl font-bold tracking-widest">{group.invite_code}</span>
+                </span>
+                <span className="flex items-center gap-1 text-accent-bright font-medium shrink-0">
+                  QR ve paylaş
+                  <ChevronRight size={16} />
+                </span>
+              </button>
+
+              <section>
+                <h2 className="text-white text-lg font-semibold mb-3">
+                  Üyeler ({members.length}/{MAX_GROUP_MEMBERS})
+                </h2>
+                <div className="bg-surface rounded-3xl overflow-hidden divide-y divide-line/60">
+                  {members.map((member) => (
+                    <div
+                      key={member.id}
+                      className="min-h-20 px-4 py-3 flex items-center gap-4"
+                    >
+                      <PlayerAvatar
+                        name={member.profiles?.display_name ?? '?'}
+                        avatarUrl={member.profiles?.avatar_url}
+                        size={56}
+                      />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-white font-medium truncate">
+                          {member.profiles?.display_name ?? 'İsimsiz'}
+                          {member.user_id === userId && <span className="text-muted font-normal"> (sen)</span>}
+                        </p>
+                        <p className="text-muted text-sm truncate">
+                          {member.user_id === group.owner_id ? 'Grup sahibi' : `@${member.profiles?.username ?? ''}`}
+                        </p>
+                      </div>
+                      {isOwner && member.user_id !== userId && (
+                        <button
+                          type="button"
+                          aria-label={`${member.profiles?.display_name ?? 'Üyeyi'} çıkar`}
+                          onClick={() => askRemove(member)}
+                          className="w-11 h-11 rounded-full flex items-center justify-center text-soft shrink-0"
+                        >
+                          <UserMinus size={20} />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {isOwner ? (
                 <button
                   type="button"
-                  onClick={() => setVisibleGames((v) => v + GAMES_PAGE_SIZE)}
-                  className="h-11 text-[#a0aec0] text-sm font-semibold"
+                  onClick={askDelete}
+                  className="h-12 text-danger font-medium flex items-center justify-center gap-2"
                 >
-                  Daha Eski
+                  <Trash2 size={16} />
+                  Grubu sil
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={askLeave}
+                  className="h-12 text-danger font-medium flex items-center justify-center gap-2"
+                >
+                  <LogOut size={16} />
+                  Gruptan ayrıl
                 </button>
               )}
             </div>
-          ) : (
-            <NoGames />
-          ))}
+          )}
+        </div>
 
-        {tab === 'members' && (
-          <div className="flex flex-col gap-4">
-            <button
-              type="button"
-              onClick={() => setShowInvite(true)}
-              className="bg-[#16213e] border border-[#2d3748] rounded-xl p-3 flex items-center justify-between gap-3 text-left"
-            >
-              <span className="min-w-0">
-                <span className="block text-[#718096] text-xs">Davet kodu</span>
-                <span className="block text-white font-mono text-xl font-bold tracking-widest">{group.invite_code}</span>
-              </span>
-              <span className="flex items-center gap-1 text-[#e94560] text-sm font-semibold shrink-0">
-                QR ve paylaş
-                <ChevronRight size={16} />
-              </span>
-            </button>
+        <GameResultModal
+          gameId={selectedGameId ?? ''}
+          isOpen={!!selectedGameId}
+          onClose={() => setSelectedGameId(null)}
+          onViewScoreboard={(gameId) => {
+            setSelectedGameId(null)
+            navigate({ to: '/game/$gameId', params: { gameId } })
+          }}
+        />
 
-            <section>
-              <h2 className="text-[#a0aec0] text-xs font-semibold uppercase tracking-wider mb-2">
-                Üyeler ({members.length}/{MAX_GROUP_MEMBERS})
-              </h2>
-              <div className="bg-[#16213e] border border-[#2d3748] rounded-xl overflow-hidden">
-                {members.map((member) => (
-                  <div
-                    key={member.id}
-                    className="flex items-center gap-3 p-3 border-b border-[#2d3748] last:border-b-0"
-                  >
-                    <PlayerAvatar
-                      name={member.profiles?.display_name ?? '?'}
-                      avatarUrl={member.profiles?.avatar_url}
-                      size={40}
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-white text-sm font-medium truncate">
-                        {member.profiles?.display_name ?? 'İsimsiz'}
-                        {member.user_id === userId && <span className="text-[#718096] font-normal"> · Sen</span>}
-                      </p>
-                      <p className="text-[#718096] text-xs truncate">
-                        {member.user_id === group.owner_id ? 'Grup sahibi' : `@${member.profiles?.username ?? ''}`}
-                      </p>
-                    </div>
-                    {isOwner && member.user_id !== userId && (
-                      <button
-                        type="button"
-                        aria-label={`${member.profiles?.display_name ?? 'Üyeyi'} çıkar`}
-                        onClick={() => askRemove(member)}
-                        className="w-9 h-9 flex items-center justify-center rounded-lg bg-[#0f3460] text-[#a0aec0] shrink-0"
-                      >
-                        <UserMinus size={16} />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </section>
+        <AnimatePresence>
+          {showInvite && <InviteSheet group={group} onClose={() => setShowInvite(false)} />}
+        </AnimatePresence>
 
-            {isOwner ? (
-              <button
-                type="button"
-                onClick={askDelete}
-                className="h-11 rounded-xl border border-red-500/40 text-red-400 text-sm font-semibold flex items-center justify-center gap-2"
-              >
-                <Trash2 size={16} />
-                Grubu Sil
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={askLeave}
-                className="h-11 rounded-xl border border-red-500/40 text-red-400 text-sm font-semibold flex items-center justify-center gap-2"
-              >
-                <LogOut size={16} />
-                Gruptan Ayrıl
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
-      <GameResultModal
-        gameId={selectedGameId ?? ''}
-        isOpen={!!selectedGameId}
-        onClose={() => setSelectedGameId(null)}
-        onViewScoreboard={(gameId) => {
-          setSelectedGameId(null)
-          navigate({ to: '/game/$gameId', params: { gameId } })
-        }}
-      />
-
-      <AnimatePresence>
-        {showInvite && <InviteSheet group={group} onClose={() => setShowInvite(false)} />}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {confirm && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center px-4"
-          >
-            <div
-              className="absolute inset-0 bg-black/70"
-              onClick={() => !confirming && setConfirm(null)}
+        <AnimatePresence>
+          {confirm && (
+            <ConfirmDialog
+              message={confirm.title}
+              detail={confirm.body}
+              confirmLabel={confirm.label}
+              busy={confirming}
+              error={actionError}
+              onCancel={() => setConfirm(null)}
+              onConfirm={() => void runConfirm()}
             />
-            <div className="relative bg-[#16213e] border border-[#2d3748] rounded-2xl p-5 max-w-sm w-full">
-              <h3 className="text-white font-bold mb-2">{confirm.title}</h3>
-              <p className="text-[#a0aec0] text-sm mb-4">{confirm.body}</p>
-              {actionError && <p className="text-red-400 text-sm mb-3">{actionError}</p>}
-              <div className="flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => setConfirm(null)}
-                  disabled={confirming}
-                  className="flex-1 bg-[#0f3460] text-[#a0aec0] font-semibold py-3 rounded-xl"
-                >
-                  Vazgeç
-                </button>
-                <button
-                  type="button"
-                  onClick={runConfirm}
-                  disabled={confirming}
-                  className="flex-1 bg-red-600 disabled:opacity-50 text-white font-bold py-3 rounded-xl"
-                >
-                  {confirming ? '...' : confirm.label}
-                </button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+          )}
+        </AnimatePresence>
+      </div>
+    </KnownFaces>
   )
 }
 
 function NoGames() {
   return (
-    <div className="flex flex-col items-center gap-2 py-10 text-center">
-      <div className="text-5xl">🎲</div>
-      <p className="text-white font-semibold">Henüz grup oyunu yok</p>
-      <p className="text-[#718096] text-sm max-w-72">
-        Üyelerden en az ikisinin oynadığı oyunlar burada toplanır ve sıralama oluşur.
-      </p>
-    </div>
+    <EmptyState
+      title="Henüz grup oyunu yok"
+      text="Üyelerden en az ikisinin oynadığı oyunlar burada toplanır ve sıralama oluşur."
+    />
   )
 }
 
 function SummaryTile({ label, value }: { label: string; value: number }) {
   return (
-    <div className="bg-[#16213e] border border-[#2d3748] rounded-xl py-2.5 text-center">
-      <p className="text-white font-bold text-lg leading-tight tabular-nums">{value}</p>
-      <p className="text-[#718096] text-[11px]">{label}</p>
+    <div className="text-center">
+      <p className="text-white font-score font-bold text-3xl leading-none tabular-nums">{value}</p>
+      <p className="text-soft text-sm mt-1.5">{label}</p>
     </div>
   )
-}
-
-function RankingRow({
-  member,
-  index,
-  maxWins,
-  isMe,
-  isFriend,
-  isOwner,
-}: {
-  member: GroupMemberStats
-  index: number
-  maxWins: number
-  isMe: boolean
-  isFriend: boolean
-  isOwner: boolean
-}) {
-  const played = member.games > 0
-  const content = (
-    <>
-      <div className="flex items-center gap-3">
-        <span className="w-6 shrink-0 text-center text-[#718096] text-sm font-semibold">
-          {played && index < MEDALS.length ? <span className="text-lg">{MEDALS[index]}</span> : `${index + 1}.`}
-        </span>
-        <PlayerAvatar name={member.name} avatarUrl={member.avatarUrl} size={40} />
-        <div className="flex-1 min-w-0">
-          <p className="text-white text-sm font-semibold truncate">
-            {member.name}
-            {isOwner && <span> 👑</span>}
-            {isMe && <span className="text-[#718096] font-normal"> · Sen</span>}
-          </p>
-          <p className="text-[#718096] text-xs truncate">
-            {played ? `${member.games} oyun · %${member.winRate} kazanma` : 'Henüz oyun yok'}
-          </p>
-        </div>
-        <div className="text-right shrink-0">
-          <p className="text-white font-bold text-lg leading-tight tabular-nums">{member.wins}</p>
-          <p className="text-[#718096] text-[10px]">galibiyet</p>
-        </div>
-        {(isMe || isFriend) && <ChevronRight size={16} className="text-[#718096] shrink-0" />}
-      </div>
-      {played && maxWins > 0 && (
-        <div className="h-1 bg-[#0f3460] rounded-full mt-2.5 overflow-hidden">
-          <div
-            className="h-full bg-[#e94560] rounded-full"
-            style={{ width: `${Math.round((member.wins / maxWins) * 100)}%` }}
-          />
-        </div>
-      )}
-    </>
-  )
-
-  const className = 'block bg-[#16213e] border border-[#2d3748] rounded-xl p-3'
-
-  if (isMe) {
-    return (
-      <Link to="/profile" search={{ tab: 'stats' }} className={className}>
-        {content}
-      </Link>
-    )
-  }
-  if (isFriend) {
-    return (
-      <Link to="/friend/$friendId" params={{ friendId: member.userId }} className={className}>
-        {content}
-      </Link>
-    )
-  }
-  return <div className={className}>{content}</div>
 }
 
 function RecordSection({
@@ -623,7 +507,7 @@ function RecordSection({
 
   return (
     <section>
-      <h2 className="text-[#a0aec0] text-xs font-semibold uppercase tracking-wider mb-2">{title}</h2>
+      <h2 className="text-white text-lg font-semibold mb-3">{title}</h2>
       <div className="grid grid-cols-2 gap-2">
         {records.map((record) => (
           <RecordCard key={record.key} record={record} onOpenGame={onOpenGame} />
@@ -643,67 +527,31 @@ function RecordCard({
   const [first, ...others] = record.holders
   const content = (
     <>
-      <p className="text-[#a0aec0] text-xs font-medium truncate">
-        <span className="mr-1">{record.emoji}</span>
-        {record.title}
-      </p>
+      <span className="block text-soft text-sm">{record.title}</span>
       {first && (
-        <div className="flex items-center gap-2 mt-2 min-w-0">
-          <PlayerAvatar name={first.name} avatarUrl={first.avatarUrl} size={28} />
-          <span className="text-white text-sm font-semibold truncate">
+        <>
+          <span className="block mt-3">
+            <AvatarStack faces={record.holders.slice(0, 3)} size={60} />
+          </span>
+          <span className="block text-white font-medium truncate mt-2">
             {first.name}
             {others.length === 1 && ` & ${others[0].name}`}
             {others.length > 1 && ` +${others.length}`}
           </span>
-        </div>
+        </>
       )}
-      <p className={`text-[#f5a623] font-bold tabular-nums truncate ${first ? 'mt-1.5 text-base' : 'mt-2 text-lg'}`}>
-        {record.value}
-      </p>
-      {record.detail && <p className="text-[#718096] text-[11px] truncate mt-0.5">{record.detail}</p>}
+      <span className="block text-gold font-semibold text-lg truncate">{record.value}</span>
+      {record.detail && <span className="block text-muted text-sm truncate">{record.detail}</span>}
     </>
   )
 
-  const className = 'bg-[#16213e] border border-[#2d3748] rounded-xl p-3 text-left min-w-0'
+  const className = 'block bg-surface rounded-3xl p-4 text-left min-w-0'
 
-  if (record.gameId) {
-    return (
-      <button type="button" onClick={() => onOpenGame(record.gameId!)} className={className}>
-        {content}
-      </button>
-    )
-  }
-  return <div className={className}>{content}</div>
-}
-
-function GameRow({
-  game,
-  rounds,
-  onClick,
-}: {
-  game: Game
-  rounds: Round[]
-  onClick: () => void
-}) {
-  const winners = getGroupGameWinners(game, rounds)
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="bg-[#16213e] border border-[#2d3748] hover:border-[#e94560]/40 rounded-xl p-3 flex items-center gap-3 text-left transition-colors"
-    >
-      <div className="flex-1 min-w-0">
-        <p className="text-white text-sm font-semibold truncate">
-          {winners.length > 0 ? `🏆 ${winners.join(', ')}` : 'Sonuç yok'}
-        </p>
-        <p className="text-[#a0aec0] text-xs truncate mt-0.5">{game.players.join(', ')}</p>
-        <p className="text-[#718096] text-xs truncate mt-0.5">
-          {getGameBadgeLabel(game)} · {rounds.filter((r) => !r.is_indicator_only).length} el ·{' '}
-          {formatDistanceToNow(game.finished_at ?? game.created_at)}
-        </p>
-      </div>
-      <ChevronRight size={16} className="text-[#718096] shrink-0" />
+  return record.gameId ? (
+    <button type="button" onClick={() => onOpenGame(record.gameId!)} className={`${className} active:bg-raised`}>
+      {content}
     </button>
+  ) : (
+    <div className={className}>{content}</div>
   )
 }
