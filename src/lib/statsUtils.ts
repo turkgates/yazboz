@@ -1,9 +1,8 @@
 import type { CezaliGameSettings, Game, Round } from '@/types'
 import { DEFAULT_SETTINGS } from '@/types'
-import { deriveOkeyBurnType, getFakeOkeyBurnPenalty, getGameWinners, getLeader, getOkeyBurnPenalty, getPlayerRank } from '@/lib/calculations'
-import { getBurnFromDetails } from '@/lib/roundDetails'
-import { is101Game, isBankoluGame, isCezaliGame, isCezaliSettings, isEsliGame, getTeams, teamLabel, getGameRanking, getWinnersCount } from '@/lib/gameTypes'
-import { OKEY_YUZBIR_FINISH_SCORES } from '@/lib/101calculations'
+import { deriveOkeyBurnType, getFakeOkeyBurnPenalty, getOkeyBurnPenalty } from '@/lib/calculations'
+import { getBurnFromDetails, getFinisherKeys } from '@/lib/roundDetails'
+import { is101Game, isBankoluGame, isCezaliGame, isCezaliSettings, isEsliGame, getEffectiveWinnersCount, getEntities, getTeams, teamLabel, getGameRanking } from '@/lib/gameTypes'
 
 export function getScoreForPlayer(scores: Record<string, number>, playerName: string): number {
   if (playerName in scores) return scores[playerName] ?? 0
@@ -20,18 +19,6 @@ export function groupRoundsByGame(rounds: Round[]): Record<string, Round[]> {
   return map
 }
 
-export function getPlayerGameTotal(rounds: Round[], playerName: string): number {
-  return rounds.reduce((sum, r) => sum + getScoreForPlayer(r.scores, playerName), 0)
-}
-
-export function computeGameTotals(game: Game, rounds: Round[]): Record<string, number> {
-  const totals: Record<string, number> = {}
-  for (const player of game.players) {
-    totals[player] = rounds.reduce((sum, r) => sum + getScoreForPlayer(r.scores, player), 0)
-  }
-  return totals
-}
-
 // Eşli oyunlarda skorlar ve sıralama takım adıyla tutulur
 export function getPlayerEntity(game: Game, playerName: string): string | null {
   const lower = playerName.toLowerCase()
@@ -42,14 +29,46 @@ export function getPlayerEntity(game: Game, playerName: string): string | null {
   return game.players.find((p) => p.toLowerCase() === lower) ?? null
 }
 
+// Çok eski eşli ellerde puanlar takım yerine oyuncu adıyla durur
+export function getRoundEntityScore(game: Game, round: Round, entity: string): number {
+  if (entity in round.scores) return round.scores[entity]
+  const team = getTeams(game).find((t) => teamLabel(t) === entity)
+  if (!team) return 0
+  return team.reduce((sum, player) => sum + (round.scores[player] ?? 0), 0)
+}
+
 export function getPlayerRoundScore(game: Game, round: Round, playerName: string): number {
   return getScoreForPlayer(round.scores, getPlayerEntity(game, playerName) ?? playerName)
 }
 
+// Eli bitiren oyuncular. Takım olarak girilen eski ellerde iki eş birden döner.
+// null: ham giriş yok, bitiren yalnızca puandan tahmin edilebilir
+function getFinishers(game: Game, round: Round): string[] | null {
+  const keys = getFinisherKeys(round.details)
+  if (!keys) return null
+  return keys.flatMap((key) => getTeams(game).find((t) => teamLabel(t) === key) ?? [key])
+}
+
+const includesName = (names: string[], name: string) =>
+  names.some((n) => n.toLowerCase() === name.toLowerCase())
+
+// Eşlide eşlerden biri biterse el takımın sayılır
 export function isRoundWinner(game: Game, round: Round, playerName: string): boolean {
+  const finishers = getFinishers(game, round)
+  if (finishers) {
+    const mates = getTeams(game).find((t) => includesName(t, playerName)) ?? [playerName]
+    return mates.some((mate) => includesName(finishers, mate))
+  }
   const score = getPlayerRoundScore(game, round, playerName)
   if (score >= 0) return false
   return game.players.every((p) => getPlayerRoundScore(game, round, p) >= score)
+}
+
+// Okeyi atan kişinin kendisi; eski eşli ellerde kimin attığı bilinmez, takıma yazılır
+export function threwOkey(game: Game, round: Round, playerName: string): boolean {
+  if (!round.okey_thrown) return false
+  const finishers = getFinishers(game, round)
+  return finishers ? includesName(finishers, playerName) : isRoundWinner(game, round, playerName)
 }
 
 export interface PlayerGameResult {
@@ -74,19 +93,10 @@ export function getPlayerGameResult(
 
   // Eşit puanlılar aynı sırayı paylaşır
   const rank = 1 + ranking.filter((r) => r.total < row.total).length
-  const winnersCount = isEsliGame(game) ? 1 : getWinnersCount(game.settings)
+  const winnersCount = getEffectiveWinnersCount(game)
   const totals = ranking.map((r) => r.total)
   const last = row.total === Math.max(...totals) && row.total !== Math.min(...totals)
   return { entity, rank, won: rank <= winnersCount, last }
-}
-
-export function getRoundWinner(game: Game, round: Round): string | null {
-  const negatives = Object.fromEntries(
-    game.players
-      .filter((p) => getScoreForPlayer(round.scores, p) < 0)
-      .map((p) => [p, getScoreForPlayer(round.scores, p)])
-  )
-  return getLeader(negatives)
 }
 
 export function isOkeyBurn(
@@ -168,9 +178,7 @@ export function computePlayerProfileStats(
       if (bestRound === null || score < bestRound) bestRound = score
       if (worstRound === null || score > worstRound) worstRound = score
 
-      if (round.okey_thrown && isRoundWinner(game, round, playerName)) {
-        okeyCount++
-      }
+      if (threwOkey(game, round, playerName)) okeyCount++
 
       if (isOkeyBurn(game, round, playerName)) {
         burnedCount++
@@ -280,10 +288,8 @@ export function computeComparisonStats(
     for (const round of gameRounds) {
       if (round.is_indicator_only) continue
       rounds++
-      if (isRoundWinner(game, round, playerName)) {
-        roundWins++
-        if (hasOkey && round.okey_thrown) okeyThrows++
-      }
+      if (isRoundWinner(game, round, playerName)) roundWins++
+      if (hasOkey && threwOkey(game, round, playerName)) okeyThrows++
       if (hasOkey && isOkeyBurn(game, round, playerName)) okeyBurns++
     }
   }
@@ -422,8 +428,7 @@ export function computeGlobalStats(
   for (const game of games) {
     const gameRounds = roundsByGame[game.id] ?? []
     const gameDate = game.finished_at ?? game.created_at
-    const playerTotals = computeGameTotals(game, gameRounds)
-    const winners = getGameWinners(playerTotals, getWinnersCount(game.settings))
+    const entities = getEntities(game)
 
     if (!longestGame || gameRounds.length > longestGame.rounds) {
       longestGame = { rounds: gameRounds.length, date: gameDate, gameId: game.id }
@@ -432,40 +437,41 @@ export function computeGlobalStats(
     for (const player of game.players) {
       const stats = ensurePlayer(player)
       stats.gamesPlayed++
-      const gameTotal = playerTotals[player] ?? 0
-      stats.totalScore += gameTotal
+      stats.totalScore += gameRounds.reduce((sum, r) => sum + getPlayerRoundScore(game, r, player), 0)
 
-      const rank = getPlayerRank(player, playerTotals)
-      if (winners.includes(player)) stats.wins++
-      if (rank === 1) stats.firstPlaceCount++
-      if (rank === 2) stats.secondPlaceCount++
-      if (rank === 3) stats.thirdPlaceCount++
+      const result = getPlayerGameResult(game, gameRounds, player)
+      if (result?.won) stats.wins++
+      if (result?.rank === 1) stats.firstPlaceCount++
+      if (result?.rank === 2) stats.secondPlaceCount++
+      if (result?.rank === 3) stats.thirdPlaceCount++
     }
 
     for (const round of gameRounds) {
-      const winner = getRoundWinner(game, round)
-      if (winner && round.okey_thrown) {
-        totalOkeyThrows++
-        okeyThrowByPlayer.set(winner, (okeyThrowByPlayer.get(winner) ?? 0) + 1)
-        ensurePlayer(winner).okeyThrows++
+      const throwers = game.players.filter((p) => threwOkey(game, round, p))
+      if (throwers.length > 0) totalOkeyThrows++
+      for (const player of throwers) {
+        okeyThrowByPlayer.set(player, (okeyThrowByPlayer.get(player) ?? 0) + 1)
+        ensurePlayer(player).okeyThrows++
       }
 
-      for (const player of game.players) {
-        const score = getScoreForPlayer(round.scores, player)
+      for (const entity of entities) {
+        const score = getScoreForPlayer(round.scores, entity)
 
         if (score > 0 && (!highestPenalty || score > highestPenalty.score)) {
-          highestPenalty = { player, score, date: gameDate, gameId: game.id }
+          highestPenalty = { player: entity, score, date: gameDate, gameId: game.id }
         }
         if (score < 0 && (!lowestScore || score < lowestScore.score)) {
           lowestScore = {
-            player,
+            player: entity,
             score,
             date: gameDate,
             gameId: game.id,
             okeyThrown: round.okey_thrown,
           }
         }
+      }
 
+      for (const player of game.players) {
         if (isOkeyBurn(game, round, player)) {
           totalOkeyBurns++
           okeyBurnByPlayer.set(player, (okeyBurnByPlayer.get(player) ?? 0) + 1)
@@ -502,20 +508,33 @@ export function computeGlobalStats(
   }
 }
 
-export function getRankEmoji(rank: number): string {
-  if (rank === 1) return '🥇'
-  if (rank === 2) return '🥈'
-  if (rank === 3) return '🥉'
-  return `${rank}.`
+// Eski kurallarla yazılan ellerin puanları: ham girişi olmayan kayıtlar buradan tanınır
+const LEGACY_101_ELDEN = -202
+const LEGACY_101_ELDEN_OKEY = -303
+
+function get101Finish(game: Game, round: Round, playerName: string) {
+  if (round.details?.kind === '101') {
+    if (!isRoundWinner(game, round, playerName)) return { elden: false, okey: false, cift: false }
+    const finish = Object.values(round.details.players).find((p) => p.winner)?.finish
+    return {
+      elden: finish === 'elden' || finish === 'elden_okey',
+      okey: finish === 'okey_ile' || finish === 'elden_okey' || finish === 'cift_okey',
+      cift: finish === 'cift' || finish === 'cift_okey',
+    }
+  }
+  const score = getPlayerRoundScore(game, round, playerName)
+  return {
+    elden: score === LEGACY_101_ELDEN || score === LEGACY_101_ELDEN_OKEY,
+    okey: score === LEGACY_101_ELDEN_OKEY,
+    cift: false,
+  }
 }
 
 export interface OkeyYuzbir101Stats {
-  totalGames: number
-  wins: number
   avgRoundScore: number
   eldenCount: number
   eldenOkeyCount: number
-  mostNeg303: number
+  ciftCount: number
 }
 
 export function computePlayer101Stats(
@@ -523,57 +542,34 @@ export function computePlayer101Stats(
   games: Game[],
   roundsByGame: Record<string, Round[]>
 ): OkeyYuzbir101Stats {
-  const games101 = games.filter((g) => is101Game(g))
-  let wins = 0
   let roundScoreTotal = 0
   let roundCount = 0
   let eldenCount = 0
   let eldenOkeyCount = 0
-  let mostNeg303 = 0
+  let ciftCount = 0
 
-  for (const game of games101) {
-    const gameRounds = roundsByGame[game.id] ?? []
-    const esli = isEsliGame(game)
-
-    const getEntityName = (): string => {
-      if (!esli) return playerName
-      const teams = getTeams(game)
-      const team = teams.find((t) => t.some((p) => p.toLowerCase() === playerName.toLowerCase()))
-      return team ? teamLabel(team) : playerName
-    }
-
-    const entityName = getEntityName()
-    const ranking = getGameRanking(game, gameRounds)
-    const rank1 = ranking[0]
-    if (rank1 && rank1.name.toLowerCase() === entityName.toLowerCase()) wins++
-
-    for (const round of gameRounds) {
-      const score = round.scores[entityName] ?? 0
-      if (score === 0) continue
-      roundScoreTotal += score
+  for (const game of games.filter(is101Game)) {
+    for (const round of roundsByGame[game.id] ?? []) {
+      roundScoreTotal += getPlayerRoundScore(game, round, playerName)
       roundCount++
-      if (score === OKEY_YUZBIR_FINISH_SCORES.elden) eldenCount++
-      if (score === OKEY_YUZBIR_FINISH_SCORES.elden_okey) {
-        eldenCount++
-        eldenOkeyCount++
-        mostNeg303++
-      }
+      const finish = get101Finish(game, round, playerName)
+      if (finish.elden) eldenCount++
+      if (finish.elden && finish.okey) eldenOkeyCount++
+      if (finish.cift) ciftCount++
     }
   }
 
   return {
-    totalGames: games101.length,
-    wins,
     avgRoundScore: roundCount > 0 ? Math.round(roundScoreTotal / roundCount) : 0,
     eldenCount,
     eldenOkeyCount,
-    mostNeg303,
+    ciftCount,
   }
 }
 
 export interface Global101Stats {
   mostElden: { player: string; count: number } | null
-  most303: { player: string; count: number } | null
+  mostEldenOkey: { player: string; count: number } | null
   highestRound: { player: string; score: number; date: string } | null
   lowestRound: { player: string; score: number; date: string } | null
 }
@@ -582,46 +578,32 @@ export function computeGlobal101Stats(
   games: Game[],
   roundsByGame: Record<string, Round[]>
 ): Global101Stats {
-  const games101 = games.filter((g) => is101Game(g))
+  const elden: Record<string, number> = {}
+  const eldenOkey: Record<string, number> = {}
+  let highestRound: Global101Stats['highestRound'] = null
+  let lowestRound: Global101Stats['lowestRound'] = null
 
-  const eldenCounts: Record<string, number> = {}
-  const neg303Counts: Record<string, number> = {}
-  let highestRound: { player: string; score: number; date: string } | null = null
-  let lowestRound: { player: string; score: number; date: string } | null = null
-
-  for (const game of games101) {
-    const gameRounds = roundsByGame[game.id] ?? []
-    for (const round of gameRounds) {
-      for (const [player, score] of Object.entries(round.scores)) {
-        if (player === '__maxOpen__') continue
-        if (score === OKEY_YUZBIR_FINISH_SCORES.elden || score === OKEY_YUZBIR_FINISH_SCORES.okey_ile) {
-          eldenCounts[player] = (eldenCounts[player] ?? 0) + 1
+  for (const game of games.filter(is101Game)) {
+    for (const round of roundsByGame[game.id] ?? []) {
+      for (const player of getEntities(game)) {
+        const score = getScoreForPlayer(round.scores, player)
+        const finish = get101Finish(game, round, getTeams(game).find((t) => teamLabel(t) === player)?.[0] ?? player)
+        if (finish.elden) elden[player] = (elden[player] ?? 0) + 1
+        if (finish.elden && finish.okey) eldenOkey[player] = (eldenOkey[player] ?? 0) + 1
+        if (score < 0 && (!lowestRound || score < lowestRound.score)) {
+          lowestRound = { player, score, date: round.created_at }
         }
-        if (score === OKEY_YUZBIR_FINISH_SCORES.elden_okey) {
-          eldenCounts[player] = (eldenCounts[player] ?? 0) + 1
-          neg303Counts[player] = (neg303Counts[player] ?? 0) + 1
-        }
-        if (score < 0) {
-          if (lowestRound === null || score < lowestRound.score) {
-            lowestRound = { player, score, date: round.created_at }
-          }
-        }
-        if (score > 0) {
-          if (highestRound === null || score > highestRound.score) {
-            highestRound = { player, score, date: round.created_at }
-          }
+        if (score > 0 && (!highestRound || score > highestRound.score)) {
+          highestRound = { player, score, date: round.created_at }
         }
       }
     }
   }
 
-  const topElden = Object.entries(eldenCounts).sort((a, b) => b[1] - a[1])[0]
-  const top303 = Object.entries(neg303Counts).sort((a, b) => b[1] - a[1])[0]
-
-  return {
-    mostElden: topElden ? { player: topElden[0], count: topElden[1] } : null,
-    most303: top303 ? { player: top303[0], count: top303[1] } : null,
-    highestRound,
-    lowestRound,
+  const top = (counts: Record<string, number>) => {
+    const entry = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]
+    return entry ? { player: entry[0], count: entry[1] } : null
   }
+
+  return { mostElden: top(elden), mostEldenOkey: top(eldenOkey), highestRound, lowestRound }
 }

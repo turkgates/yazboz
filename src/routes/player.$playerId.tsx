@@ -6,7 +6,7 @@ import type { Game, Round, SavedPlayer } from '@/types'
 import { Pencil } from 'lucide-react'
 import { PlayerAvatar } from '@/components/PlayerAvatar'
 import { PlayerFormModal } from '@/components/players/PlayerFormModal'
-import { BackButton } from '@/components/layout/BackButton'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { PlayerStats } from '@/components/PlayerStats'
 
 export const Route = createFileRoute('/player/$playerId')({
@@ -118,48 +118,47 @@ function PlayerProfilePage() {
 
   if (loading) {
     return (
-      <div className="min-h-dvh bg-[#1a1a2e] flex items-center justify-center">
-        <div className="w-10 h-10 border-4 border-[#e94560] border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-dvh bg-page flex items-center justify-center">
+        <div className="w-10 h-10 border-4 border-accent border-t-transparent rounded-full animate-spin" />
       </div>
     )
   }
 
   if (!player) {
     return (
-      <div className="min-h-dvh bg-[#1a1a2e] flex flex-col items-center justify-center gap-4">
+      <div className="min-h-dvh bg-page flex flex-col items-center justify-center gap-4">
         <p className="text-white">Oyuncu bulunamadı</p>
-        <button onClick={() => navigate({ to: '/players' })} className="text-[#e94560]">
-          Oyunculara Dön
+        <button onClick={() => navigate({ to: '/players' })} className="text-accent-bright">
+          Oyunculara dön
         </button>
       </div>
     )
   }
 
   return (
-    <div className="min-h-dvh bg-[#1a1a2e] flex flex-col pb-24">
-      <div className="bg-[#16213e] border-b border-[#2d3748] px-4 pt-safe-top">
-        <div className="flex items-center gap-3 py-4 max-w-lg mx-auto">
-          <BackButton className="w-9 h-9 flex items-center justify-center rounded-xl bg-[#0f3460]" />
-          <h1 className="text-lg font-bold text-white flex-1 truncate">Oyuncu Profili</h1>
-        </div>
-      </div>
+    <div className="min-h-dvh bg-page flex flex-col pb-28">
+      <PageHeader title="Oyuncu" />
 
-      <div className="flex-1 px-4 py-6 max-w-lg mx-auto w-full">
-        <div className="flex flex-col items-center mb-6">
-          <PlayerAvatar name={player.name} avatarUrl={player.avatar_url} size={96} className="mb-3" />
-          <h2 className="text-white text-xl font-bold">{player.name}</h2>
-          {realUsername && <p className="text-[#718096] text-sm mt-1">@{realUsername}</p>}
-          {isLinkedFriend && <p className="text-[#718096] text-xs mt-1">Arkadaş ✓</p>}
-          {!isLinkedFriend && (
+      <div className="flex-1 px-4 pt-2 max-w-lg mx-auto w-full flex flex-col gap-6">
+        <section className="flex flex-col items-center text-center">
+          {isLinkedFriend ? (
+            <PlayerAvatar name={player.name} avatarUrl={player.avatar_url} size={128} />
+          ) : (
             <button
+              type="button"
+              aria-label={`${player.name} düzenle`}
               onClick={() => setShowEditModal(true)}
-              className="flex items-center gap-2 bg-[#0f3460] text-[#a0aec0] hover:text-white text-sm font-medium px-4 py-2 rounded-xl mt-3"
+              className="relative"
             >
-              <Pencil size={14} />
-              Düzenle
+              <PlayerAvatar name={player.name} avatarUrl={player.avatar_url} size={128} />
+              <span className="absolute bottom-0 right-0 w-11 h-11 rounded-full bg-tile text-tile-ink ring-4 ring-page flex items-center justify-center">
+                <Pencil size={18} />
+              </span>
             </button>
           )}
-        </div>
+          <h2 className="text-white text-2xl font-semibold mt-3 max-w-full truncate">{player.name}</h2>
+          {realUsername && <p className="text-muted">@{realUsername}</p>}
+        </section>
 
         <PlayerStats
           playerName={statsPlayerName}

@@ -1,5 +1,7 @@
 import { createClient, type User } from '@supabase/supabase-js'
 import type { Game, Round, Profile, SavedPlayer } from '@/types'
+import { shrinkPhoto } from '@/lib/avatars'
+import { usePlayersStore } from '@/stores/playersStore'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -61,6 +63,7 @@ export async function signOut() {
   const result = await supabase.auth.signOut()
   // Önbellekteki yanıtlar başka hesaba açılmasın
   if ('caches' in window) await caches.delete('supabase-cache').catch(() => false)
+  usePlayersStore.getState().setPlayers([])
   return result
 }
 
@@ -202,7 +205,8 @@ export async function deletePlayer(playerId: string) {
   return supabase.from('players').delete().eq('id', playerId)
 }
 
-export async function uploadAvatar(file: File, userId: string): Promise<string> {
+export async function uploadAvatar(original: File, userId: string): Promise<string> {
+  const file = await shrinkPhoto(original)
   const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
   const filePath = `${userId}/${Date.now()}.${ext}`
 

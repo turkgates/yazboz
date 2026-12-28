@@ -1,8 +1,10 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
+import { AnimatePresence } from 'framer-motion'
 import { getLocalSession } from '@/lib/supabase'
 import { OkeyTile, type OkeyTileColor } from '@/components/OkeyTile'
-import { BackButton } from '@/components/layout/BackButton'
+import { PageHeader } from '@/components/layout/PageHeader'
+import { ConfirmDialog } from '@/components/ui/Sheet'
 
 export const Route = createFileRoute('/tracker')({
   beforeLoad: async () => {
@@ -24,17 +26,14 @@ interface TrackerData {
   fake: TileState
 }
 
-const COLORS: {
-  key: keyof Omit<TrackerData, 'fake'>
-  tileColor: OkeyTileColor
-  icon: string
-  label: string
-}[] = [
-  { key: 'black', tileColor: 'black', icon: '⬛', label: 'Siyah' },
-  { key: 'red', tileColor: 'red', icon: '🔴', label: 'Kırmızı' },
-  { key: 'yellow', tileColor: 'yellow', icon: '🟡', label: 'Sarı' },
-  { key: 'green', tileColor: 'blue', icon: '🔵', label: 'Mavi' },
+const COLORS: { key: keyof Omit<TrackerData, 'fake'>; tileColor: OkeyTileColor; label: string }[] = [
+  { key: 'black', tileColor: 'black', label: 'Siyah' },
+  { key: 'red', tileColor: 'red', label: 'Kırmızı' },
+  { key: 'yellow', tileColor: 'yellow', label: 'Sarı' },
+  { key: 'green', tileColor: 'blue', label: 'Mavi' },
 ]
+
+const TOTAL_TILES = 106
 
 function createInitialData(): TrackerData {
   const row = () => Array.from({ length: 13 }, () => 0 as TileState)
@@ -90,25 +89,9 @@ function nextState(current: TileState): TileState {
   return ((current + 1) % 3) as TileState
 }
 
-function useLandscape() {
-  const [isLandscape, setIsLandscape] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia('(orientation: landscape)').matches
-  )
-
-  useEffect(() => {
-    const mq = window.matchMedia('(orientation: landscape)')
-    const handler = (e: MediaQueryListEvent) => setIsLandscape(e.matches)
-    mq.addEventListener('change', handler)
-    return () => mq.removeEventListener('change', handler)
-  }, [])
-
-  return isLandscape
-}
-
 function TrackerPage() {
   const [data, setData] = useState<TrackerData>(createInitialData)
-  const isLandscape = useLandscape()
-  const tileSize = isLandscape ? 'small' : 'normal'
+  const [confirmReset, setConfirmReset] = useState(false)
 
   useEffect(() => {
     setData(loadData())
@@ -129,66 +112,52 @@ function TrackerPage() {
     update({ ...data, fake: nextState(data.fake) })
   }
 
-  const handleReset = () => {
-    if (!confirm('Tüm taşları sıfırlamak istediğinizden emin misiniz?')) return
-    update(createInitialData())
-  }
+  const seen = [...COLORS.flatMap(({ key }) => data[key]), data.fake].reduce<number>((sum, n) => sum + n, 0)
 
   return (
-    <div className="tracker-page tracker-container min-h-dvh bg-[#1a1a2e] flex flex-col pb-20 overflow-x-hidden w-full max-w-full">
-      <div className="tracker-header bg-[#16213e] border-b border-[#2d3748] px-4 pt-safe-top">
-        <div className="flex items-center justify-between py-4 max-w-full mx-auto">
-          <div className="flex items-center gap-3">
-            <BackButton className="w-9 h-9 flex items-center justify-center rounded-xl bg-[#0f3460]" />
-            <h1 className="text-lg font-bold text-white">Taş Takip</h1>
-          </div>
-          <button
-            type="button"
-            onClick={handleReset}
-            className="text-sm text-red-400 hover:text-red-300 font-medium px-3 py-1.5 rounded-lg bg-red-500/10"
-          >
-            Sıfırla
-          </button>
-        </div>
-      </div>
+    <div className="min-h-dvh bg-page flex flex-col">
+      <PageHeader title="Taş takibi" wide>
+        <button
+          type="button"
+          onClick={() => setConfirmReset(true)}
+          disabled={seen === 0}
+          className="h-11 px-3 text-accent-bright disabled:text-muted font-medium"
+        >
+          Sıfırla
+        </button>
+      </PageHeader>
 
-      <div className="tracker-content flex-1 py-4 max-w-full mx-auto w-full overflow-y-auto overflow-x-hidden">
-        {COLORS.map(({ key, tileColor, icon, label }) => (
-          <section key={key} className="tracker-section">
-            <h2 className="tracker-section-title">
-              <span className="tracker-section-icon">{icon}</span>
-              {label}
-            </h2>
-            <div className="tile-row tile-grid">
-              {Array.from({ length: 13 }, (_, num) => (
-                <OkeyTile
-                  key={num}
-                  number={num + 1}
-                  color={tileColor}
-                  status={data[key][num]}
-                  size={tileSize}
-                  onClick={() => cycleTile(key, num)}
-                />
-              ))}
-            </div>
+      <div className="flex-1 px-4 pb-10 wide:pb-3 max-w-lg wide:max-w-none mx-auto w-full flex flex-col gap-5 wide:gap-2.5">
+        <p className="text-soft">
+          Çıkan taşa dokun, ikinci dokunuş eşini de düşer. Kalan:{' '}
+          <span className="text-white font-semibold">{TOTAL_TILES - seen}</span>
+        </p>
+        {COLORS.map(({ key, tileColor, label }) => (
+          <section key={key} aria-label={label} className="grid grid-cols-7 wide:grid-cols-13 gap-x-1.5 gap-y-2">
+            {data[key].map((status, i) => (
+              <OkeyTile key={i} number={i + 1} color={tileColor} status={status} onClick={() => cycleTile(key, i)} />
+            ))}
           </section>
         ))}
-
-        <section className="tracker-section tracker-section--fake">
-          <h2 className="tracker-section-title">
-            <span className="tracker-section-icon">★</span>
-            Sahte Okey
-          </h2>
-          <OkeyTile
-            number={0}
-            color="black"
-            status={data.fake}
-            size={tileSize}
-            isFakeOkey
-            onClick={cycleFake}
-          />
+        <section aria-label="Sahte okey" className="grid grid-cols-7 wide:grid-cols-13 items-center gap-x-1.5">
+          <OkeyTile number={null} color="red" status={data.fake} onClick={cycleFake} />
+          <span className="col-span-5 pl-2 text-soft">Sahte okey</span>
         </section>
       </div>
+
+      <AnimatePresence>
+        {confirmReset && (
+          <ConfirmDialog
+            message="Bütün taşlar geri dönsün mü?"
+            confirmLabel="Sıfırla"
+            onCancel={() => setConfirmReset(false)}
+            onConfirm={() => {
+              update(createInitialData())
+              setConfirmReset(false)
+            }}
+          />
+        )}
+      </AnimatePresence>
     </div>
   )
 }

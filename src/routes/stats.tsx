@@ -1,30 +1,25 @@
-import { createFileRoute, useNavigate, redirect } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
-import { motion } from 'framer-motion'
-import { supabase, fetchPlayers, getSessionUser, getLocalSession } from '@/lib/supabase'
+import { createFileRoute, Link, useNavigate, redirect } from '@tanstack/react-router'
+import { useEffect, useState, type ReactNode } from 'react'
+import { getSessionUser, getLocalSession } from '@/lib/supabase'
 import { fetchMyStatsGames, fetchUserProfile } from '@/lib/socialSupabase'
-import type { Game, Round, SavedPlayer } from '@/types'
-import {
-  Gamepad2,
-  Layers,
-  Zap,
-  Flame,
-  Skull,
-  Star,
-  Medal,
-  ChevronRight,
-} from 'lucide-react'
-import { formatGameDate } from '@/lib/dateUtils'
+import type { Game, Round } from '@/types'
+import { formatDate } from '@/lib/dateUtils'
 import { GameResultModal } from '@/components/GameResultModal'
-import { PlayerAvatar } from '@/components/PlayerAvatar'
-import { BackButton } from '@/components/layout/BackButton'
-import { computeGlobalStats, computeGlobal101Stats, type GlobalStatsSummary } from '@/lib/statsUtils'
-import { matchesGameFilter, getGameTypeLabel, is101Game, isBankoluGame, type GameTypeFilter } from '@/lib/gameTypes'
+import { AvatarStack } from '@/components/AvatarGroup'
+import { RankingCard } from '@/components/RankingCard'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { useSavedPlayers } from '@/hooks/useSavedPlayers'
+import { PageHeader } from '@/components/layout/PageHeader'
+import {
+  computeGlobalStats,
+  computeGlobal101Stats,
+  groupRoundsByGame,
+} from '@/lib/statsUtils'
+import { matchesGameFilter, is101Game, isBankoluGame, type GameTypeFilter } from '@/lib/gameTypes'
 import { computeGlobalBankoluStats } from '@/lib/bankoluStatsUtils'
 import { GameTypeFilterTabs } from '@/components/GameTypeFilterTabs'
-import { TeamAvatars } from '@/components/TeamAvatars'
+import { FinishedGameRow } from '@/components/home/GameCards'
 import { computeEsliTeamStats } from '@/lib/teamStatsUtils'
-import { groupRoundsByGame } from '@/lib/statsUtils'
 
 export const Route = createFileRoute('/stats')({
   beforeLoad: async () => {
@@ -34,18 +29,15 @@ export const Route = createFileRoute('/stats')({
   component: StatsPage,
 })
 
-const MEDALS = ['🥇', '🥈', '🥉']
 const PAGE_SIZE = 5
 
 function StatsPage() {
   const navigate = useNavigate()
+  const { avatarOf, idOf } = useSavedPlayers()
   const [allGames, setAllGames] = useState<Game[]>([])
   const [allRounds, setAllRounds] = useState<Round[]>([])
-  const [globalStats, setGlobalStats] = useState<GlobalStatsSummary | null>(null)
-  const [savedPlayers, setSavedPlayers] = useState<SavedPlayer[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedGameId, setSelectedGameId] = useState<string | null>(null)
-  const [userId, setUserId] = useState<string | null>(null)
   const [gameFilter, setGameFilter] = useState<GameTypeFilter>([])
   const [listVisibleCount, setListVisibleCount] = useState(PAGE_SIZE)
 
@@ -56,14 +48,9 @@ function StatsPage() {
   const loadStats = async () => {
     const { data: { user } } = await getSessionUser()
     if (!user) return
-    setUserId(user.id)
-
-    const [profileRes, playersRes] = await Promise.all([
-      fetchUserProfile(user.id),
-      fetchPlayers(user.id),
-    ])
 
     try {
+      const profileRes = await fetchUserProfile(user.id)
       const { games, rounds } = await fetchMyStatsGames(user.id, profileRes.data?.display_name ?? '')
       setAllGames(games)
       setAllRounds(rounds)
@@ -71,422 +58,201 @@ function StatsPage() {
       console.error('İstatistik yükleme hatası:', err)
     }
 
-    setSavedPlayers(playersRes.data ?? [])
     setLoading(false)
   }
-
-  useEffect(() => {
-    const filteredGames = allGames.filter((g) => matchesGameFilter(g, gameFilter))
-    const filteredRounds = allRounds.filter((r) =>
-      filteredGames.some((g) => g.id === r.game_id)
-    )
-    if (filteredGames.length > 0) {
-      setGlobalStats(computeGlobalStats(filteredGames, filteredRounds))
-    } else {
-      setGlobalStats(null)
-    }
-  }, [allGames, allRounds, gameFilter])
 
   useEffect(() => {
     setListVisibleCount(PAGE_SIZE)
   }, [gameFilter])
 
   const games = allGames.filter((g) => matchesGameFilter(g, gameFilter))
+  const gameIds = new Set(games.map((g) => g.id))
+  const globalStats =
+    games.length > 0 ? computeGlobalStats(games, allRounds.filter((r) => gameIds.has(r.game_id))) : null
   const listGames = games.slice(0, listVisibleCount)
   const hasMoreList = listVisibleCount < games.length
 
-  const showEsliStats = gameFilter.includes('esli')
-  const esliTeamStats = showEsliStats
-    ? computeEsliTeamStats(games, groupRoundsByGame(allRounds))
-    : null
+  const roundsByGame = groupRoundsByGame(allRounds)
+  // Eşli oyun yoksa takım listesi zaten boş kalır
+  const { topTeams } = computeEsliTeamStats(games, roundsByGame)
 
   const show101Stats = games.some((g) => is101Game(g))
   const stats101 = show101Stats
-    ? computeGlobal101Stats(games, groupRoundsByGame(allRounds))
+    ? computeGlobal101Stats(games, roundsByGame)
     : null
 
   const showBankoluStats = games.some((g) => isBankoluGame(g))
   const statsBankolu = showBankoluStats
-    ? computeGlobalBankoluStats(games, groupRoundsByGame(allRounds))
+    ? computeGlobalBankoluStats(games, roundsByGame)
     : null
 
-  const playerByName = (name: string) =>
-    savedPlayers.find((p) => p.name.toLowerCase() === name.toLowerCase())
-
-  const navigateToPlayer = async (playerName: string) => {
-    if (!userId) return
-
-    const saved = playerByName(playerName)
-    if (saved) {
-      navigate({ to: '/player/$playerId', params: { playerId: saved.id } })
-      return
-    }
-
-    const { data: playerRecord } = await supabase
-      .from('players')
-      .select('id')
-      .eq('user_id', userId)
-      .eq('name', playerName)
-      .maybeSingle<{ id: string }>()
-
-    if (playerRecord) {
-      navigate({ to: '/player/$playerId', params: { playerId: playerRecord.id } })
-    }
-  }
+  const facesOf = (names: string[]) => names.map((name) => ({ name, avatarUrl: avatarOf(name) }))
 
   const records = globalStats?.records
+  const generalRecords = [
+    records?.highestPenalty && {
+      title: 'En ağır el',
+      who: records.highestPenalty.player,
+      value: String(records.highestPenalty.score),
+      date: records.highestPenalty.date,
+    },
+    records?.lowestScore && {
+      title: records.lowestScore.okeyThrown ? 'En iyi el, okey atarak' : 'En iyi el',
+      who: records.lowestScore.player,
+      value: String(records.lowestScore.score),
+      date: records.lowestScore.date,
+    },
+    records?.mostOkeyThrows && {
+      title: 'En çok okey atan',
+      who: records.mostOkeyThrows.player,
+      value: `${records.mostOkeyThrows.count} kez`,
+    },
+    records?.mostOkeyBurns && {
+      title: 'En çok okey yakan',
+      who: records.mostOkeyBurns.player,
+      value: `${records.mostOkeyBurns.count} kez`,
+    },
+  ]
 
   return (
-    <div className="min-h-dvh bg-[#1a1a2e] flex flex-col">
-      <div className="bg-[#16213e] border-b border-[#2d3748] px-4 pt-safe-top">
-        <div className="flex items-center gap-3 py-4 max-w-lg mx-auto">
-          <BackButton className="w-9 h-9 flex items-center justify-center rounded-xl bg-[#0f3460]" />
-          <h1 className="text-lg font-bold text-white">İstatistikler</h1>
-        </div>
-      </div>
+    <div className="min-h-dvh bg-page flex flex-col">
+      <PageHeader title="İstatistikler" back={false} />
 
-      <div className="flex-1 px-4 py-6 pb-20 max-w-lg mx-auto w-full">
+      <div className="flex-1 px-4 pt-2 pb-28 max-w-lg mx-auto w-full">
         {loading ? (
           <div className="flex justify-center py-12">
-            <div className="w-8 h-8 border-3 border-[#e94560] border-t-transparent rounded-full animate-spin" />
+            <div className="w-8 h-8 border-3 border-accent border-t-transparent rounded-full animate-spin" />
           </div>
         ) : allGames.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-12 text-center">
-            <div className="text-5xl mb-4">📊</div>
-            <p className="text-white font-medium mb-2">Henüz tamamlanan oyun yok</p>
-            <p className="text-[#718096] text-sm">Oyunlarını tamamladıkça istatistikler burada görünecek.</p>
-          </div>
+          <EmptyState title="İlk oyunu bekliyor" text="Bir oyun bitince kimin kaç kez kazandığı ve rekorlar burada toplanır.">
+            <Link
+              to="/new-game"
+              className="h-14 rounded-3xl bg-accent text-white text-lg font-semibold flex items-center justify-center"
+            >
+              Yeni oyun
+            </Link>
+          </EmptyState>
         ) : (
           <div className="space-y-8">
             <GameTypeFilterTabs value={gameFilter} onChange={setGameFilter} />
 
-            {games.length === 0 ? (
-              <div className="text-center py-8">
-                <p className="text-[#718096] text-sm">Bu filtrede tamamlanan oyun yok.</p>
-              </div>
+            {games.length === 0 || !globalStats ? (
+              <p className="text-muted text-center py-6">Bu türde biten oyun yok</p>
             ) : (
               <>
-            <section>
-              <SectionTitle>Genel Özet</SectionTitle>
-              <div className="grid grid-cols-2 gap-3">
-                <SummaryCard icon={<Gamepad2 size={20} />} label="Toplam Oyun" value={String(globalStats?.totalGames ?? 0)} />
-                <SummaryCard icon={<Layers size={20} />} label="Toplam El" value={String(globalStats?.totalRounds ?? 0)} />
-                <SummaryCard icon={<Zap size={20} />} label="Toplam Okey" value={String(globalStats?.totalOkeyThrows ?? 0)} color="gold" />
-                <SummaryCard icon={<Flame size={20} />} label="Toplam Yakma" value={String(globalStats?.totalOkeyBurns ?? 0)} color="red" />
-              </div>
-            </section>
-
-            {globalStats && globalStats.playerStats.length > 0 && (
-              <section>
-                <SectionTitle>En İyi Oyuncular</SectionTitle>
-                <div className="flex flex-col gap-2">
-                  {globalStats.playerStats.map((player, i) => (
-                    <motion.button
-                      key={player.name}
-                      type="button"
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: i * 0.05 }}
-                      onClick={() => navigateToPlayer(player.name)}
-                      className="bg-[#16213e] border border-[#2d3748] rounded-xl p-3 flex items-center gap-3 text-left hover:border-[#e94560]/40 transition-colors w-full"
-                    >
-                      <span className="text-lg w-6 shrink-0">
-                        {i < 3 ? MEDALS[i] : `${i + 1}.`}
-                      </span>
-                      <PlayerAvatar
-                        name={player.name}
-                        avatarUrl={playerByName(player.name)?.avatar_url}
-                        size={40}
-                      />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-white text-sm font-semibold truncate">{player.name}</p>
-                        <p className="text-[#718096] text-xs">
-                          {player.wins} kazanma (%{player.winPercentage}) • 🥇{player.firstPlaceCount} 🥈{player.secondPlaceCount} • {player.okeyThrows} okey
-                        </p>
-                      </div>
-                      <ChevronRight size={16} className="text-[#718096] shrink-0" />
-                    </motion.button>
-                  ))}
+                <div className="grid grid-cols-4 bg-surface rounded-3xl py-4 text-center">
+                  <Count label="oyun" value={globalStats.totalGames} />
+                  <Count label="el" value={globalStats.totalRounds} />
+                  <Count label="okey atıldı" value={globalStats.totalOkeyThrows} />
+                  <Count label="okey yandı" value={globalStats.totalOkeyBurns} />
                 </div>
-              </section>
-            )}
 
-            {records && (
-              <section>
-                <SectionTitle>Rekorlar</SectionTitle>
-                <div className="bg-[#16213e] border border-[#2d3748] rounded-xl overflow-hidden divide-y divide-[#2d3748]">
-                  <RecordRow
-                    icon={<Skull size={18} />}
-                    title="En Yüksek Ceza (tek el)"
-                    value={
-                      records.highestPenalty
-                        ? `${records.highestPenalty.player} — +${records.highestPenalty.score} puan (${formatGameDate(records.highestPenalty.date)})`
-                        : '—'
-                    }
-                  />
-                  <RecordRow
-                    icon={<Star size={18} />}
-                    title="En Düşük Puan (tek el)"
-                    value={
-                      records.lowestScore
-                        ? `${records.lowestScore.player} — ${records.lowestScore.score} puan${records.lowestScore.okeyThrown ? ' (okey attı!)' : ''} (${formatGameDate(records.lowestScore.date)})`
-                        : '—'
-                    }
-                  />
-                  <RecordRow
-                    icon={<Zap size={18} />}
-                    title="En Çok Okey Atan"
-                    value={
-                      records.mostOkeyThrows
-                        ? `${records.mostOkeyThrows.player} — ${records.mostOkeyThrows.count} kez`
-                        : '—'
-                    }
-                  />
-                  <RecordRow
-                    icon={<Flame size={18} />}
-                    title="En Çok Okey Yakan"
-                    value={
-                      records.mostOkeyBurns
-                        ? `${records.mostOkeyBurns.player} — ${records.mostOkeyBurns.count} kez`
-                        : '—'
-                    }
-                  />
-                  <RecordRow
-                    icon={<Medal size={18} />}
-                    title="En Uzun Oyun"
-                    value={
-                      records.longestGame
-                        ? `${records.longestGame.rounds} el (${formatGameDate(records.longestGame.date)})`
-                        : '—'
-                    }
-                  />
-                </div>
-              </section>
-            )}
-
-            {showEsliStats && esliTeamStats && esliTeamStats.topTeams.length > 0 && (
-              <>
                 <section>
-                  <SectionTitle>🏆 En Başarılı Takımlar</SectionTitle>
-                  <div className="flex flex-col gap-2">
-                    {esliTeamStats.topTeams.slice(0, 5).map((team, i) => (
-                      <div
-                        key={team.teamKey}
-                        className="bg-[#16213e] border border-[#2d3748] rounded-xl p-3 flex items-center gap-3"
-                      >
-                        <span className="text-lg w-6 shrink-0">{i < 3 ? MEDALS[i] : `${i + 1}.`}</span>
-                        <TeamAvatars
-                          players={team.players}
-                          avatarUrls={team.players.map((p) => playerByName(p)?.avatar_url ?? null)}
-                          size={36}
-                          ringColor="yellow"
-                        />
-                        <div className="flex-1 min-w-0">
-                          <p className="text-white text-sm font-semibold truncate">{team.teamKey}</p>
-                          <p className="text-[#718096] text-xs">{team.wins} kazanma</p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  <SectionTitle>En çok kazananlar</SectionTitle>
+                  <RankingCard
+                    entries={globalStats.playerStats.map((player) => {
+                      const playerId = idOf(player.name)
+                      return {
+                        key: player.name,
+                        name: player.name,
+                        faces: facesOf([player.name]),
+                        wins: player.wins,
+                        detail: `${player.gamesPlayed} oyun, %${player.winPercentage}`,
+                        onClick: playerId
+                          ? () => navigate({ to: '/player/$playerId', params: { playerId } })
+                          : undefined,
+                      }
+                    })}
+                  />
                 </section>
 
-                {(esliTeamStats.mostCompatible || esliTeamStats.leastCompatible) && (
+                <RecordSection title="Rekorlar" records={generalRecords} />
+
+                {topTeams.length > 0 && (
                   <section>
-                    <SectionTitle>Çift Uyumu</SectionTitle>
-                    <div className="bg-[#16213e] border border-[#2d3748] rounded-xl overflow-hidden divide-y divide-[#2d3748]">
-                      {esliTeamStats.mostCompatible && (
-                        <div className="p-4 flex items-center gap-3">
-                          <span className="text-xl">💑</span>
-                          <TeamAvatars
-                            players={esliTeamStats.mostCompatible.players}
-                            avatarUrls={esliTeamStats.mostCompatible.players.map((p) => playerByName(p)?.avatar_url ?? null)}
-                            size={32}
-                          />
-                          <div className="flex-1 min-w-0">
-                            <p className="text-[#a0aec0] text-xs font-semibold">En Uyumlu Çift</p>
-                            <p className="text-white text-sm">{esliTeamStats.mostCompatible.teamKey}</p>
-                            <p className="text-[#f5a623] text-xs">%{esliTeamStats.mostCompatible.winRate} kazanma</p>
-                          </div>
-                        </div>
-                      )}
-                      {esliTeamStats.leastCompatible && esliTeamStats.leastCompatible.teamKey !== esliTeamStats.mostCompatible?.teamKey && (
-                        <div className="p-4 flex items-center gap-3">
-                          <span className="text-xl">💔</span>
-                          <TeamAvatars
-                            players={esliTeamStats.leastCompatible.players}
-                            avatarUrls={esliTeamStats.leastCompatible.players.map((p) => playerByName(p)?.avatar_url ?? null)}
-                            size={32}
-                          />
-                          <div className="flex-1 min-w-0">
-                            <p className="text-[#a0aec0] text-xs font-semibold">En Uyumsuz Çift</p>
-                            <p className="text-white text-sm">{esliTeamStats.leastCompatible.teamKey}</p>
-                            <p className="text-[#718096] text-xs">%{esliTeamStats.leastCompatible.winRate} kazanma</p>
-                          </div>
-                        </div>
-                      )}
-                    </div>
+                    <SectionTitle>Takımlar</SectionTitle>
+                    <RankingCard
+                      entries={topTeams.slice(0, 5).map((team) => ({
+                        key: team.teamKey,
+                        name: team.teamKey,
+                        faces: facesOf(team.players),
+                        wins: team.wins,
+                        detail: `${team.gamesPlayed} oyun, %${team.winRate}`,
+                      }))}
+                    />
                   </section>
                 )}
 
-                {esliTeamStats.personalWins.length > 0 && (
-                  <section>
-                    <SectionTitle>👤 Kişisel Kazanma (Eşli)</SectionTitle>
-                    <div className="flex flex-col gap-2">
-                      {esliTeamStats.personalWins.map((p) => (
-                        <button
-                          key={p.name}
-                          type="button"
-                          onClick={() => navigateToPlayer(p.name)}
-                          className="bg-[#16213e] border border-[#2d3748] rounded-xl p-3 flex items-center gap-3 text-left hover:border-[#e94560]/40 w-full"
-                        >
-                          <PlayerAvatar
-                            name={p.name}
-                            avatarUrl={playerByName(p.name)?.avatar_url}
-                            size={36}
-                          />
-                          <div className="flex-1 min-w-0">
-                            <p className="text-white text-sm font-semibold">{p.name}</p>
-                            <p className="text-[#718096] text-xs">
-                              {p.wins} kazanma (%{p.winRate})
-                            </p>
-                          </div>
-                          <ChevronRight size={16} className="text-[#718096] shrink-0" />
-                        </button>
-                      ))}
-                    </div>
-                  </section>
+                {showBankoluStats && statsBankolu && (
+                  <RecordSection
+                    title="Bankolu"
+                    records={[
+                      statsBankolu.mostBankos && {
+                        title: 'En çok banko diyen',
+                        who: statsBankolu.mostBankos.player,
+                        value: `${statsBankolu.mostBankos.count} kez`,
+                      },
+                      statsBankolu.highestBankoPenalty && {
+                        title: 'En pahalı banko',
+                        who: statsBankolu.highestBankoPenalty.player,
+                        value: String(statsBankolu.highestBankoPenalty.score),
+                      },
+                    ]}
+                  />
                 )}
-              </>
-            )}
 
-            {showBankoluStats && statsBankolu && (
-              <section>
-                <SectionTitle>💥 Bankolu Okey Rekorları</SectionTitle>
-                <div className="bg-[#16213e] border border-[#2d3748] rounded-xl overflow-hidden divide-y divide-[#2d3748]">
-                  {statsBankolu.mostBankos && (
-                    <RecordRow
-                      icon={<Zap size={18} />}
-                      title="En Fazla Banko"
-                      value={`${statsBankolu.mostBankos.player} — ${statsBankolu.mostBankos.count} kez`}
-                    />
-                  )}
-                  {statsBankolu.highestBankoPenalty && (
-                    <RecordRow
-                      icon={<Flame size={18} />}
-                      title="En Yüksek Banko Cezası"
-                      value={`${statsBankolu.highestBankoPenalty.player} — +${statsBankolu.highestBankoPenalty.score}`}
-                    />
-                  )}
-                </div>
-              </section>
-            )}
+                {show101Stats && stats101 && (
+                  <RecordSection
+                    title="101"
+                    records={[
+                      stats101.mostElden && {
+                        title: 'En çok elden biten',
+                        who: stats101.mostElden.player,
+                        value: `${stats101.mostElden.count} kez`,
+                      },
+                      stats101.mostEldenOkey && {
+                        title: 'Elden bitip okey atan',
+                        who: stats101.mostEldenOkey.player,
+                        value: `${stats101.mostEldenOkey.count} kez`,
+                      },
+                      stats101.highestRound && {
+                        title: 'En ağır el',
+                        who: stats101.highestRound.player,
+                        value: String(stats101.highestRound.score),
+                        date: stats101.highestRound.date,
+                      },
+                      stats101.lowestRound && {
+                        title: 'En iyi el',
+                        who: stats101.lowestRound.player,
+                        value: String(stats101.lowestRound.score),
+                        date: stats101.lowestRound.date,
+                      },
+                    ]}
+                  />
+                )}
 
-            {show101Stats && stats101 && (
-              <section>
-                <SectionTitle>💯 101 Okey Rekorları</SectionTitle>
-                <div className="bg-[#16213e] border border-[#2d3748] rounded-xl overflow-hidden divide-y divide-[#2d3748]">
-                  {stats101.mostElden && (
-                    <RecordRow
-                      icon={<Zap size={18} />}
-                      title="En Fazla Elden Biten"
-                      value={`${stats101.mostElden.player} — ${stats101.mostElden.count} kez`}
-                    />
-                  )}
-                  {stats101.most303 && (
-                    <RecordRow
-                      icon={<Skull size={18} />}
-                      title="En Fazla -303 (Elden + Okey)"
-                      value={`${stats101.most303.player} — ${stats101.most303.count} kez`}
-                    />
-                  )}
-                  {stats101.highestRound && (
-                    <RecordRow
-                      icon={<Flame size={18} />}
-                      title="En Yüksek Tek El (ceza)"
-                      value={`${stats101.highestRound.player} — +${stats101.highestRound.score} (${formatGameDate(stats101.highestRound.date)})`}
-                    />
-                  )}
-                  {stats101.lowestRound && (
-                    <RecordRow
-                      icon={<Star size={18} />}
-                      title="En Düşük Tek El (bitiş)"
-                      value={`${stats101.lowestRound.player} — ${stats101.lowestRound.score} (${formatGameDate(stats101.lowestRound.date)})`}
-                    />
-                  )}
-                </div>
-              </section>
-            )}
-
-            {globalStats && globalStats.playerStats.length > 0 && (
-              <section>
-                <SectionTitle>Oyuncu Karşılaştırma</SectionTitle>
-                <div className="flex flex-col gap-2">
-                  {globalStats.playerStats.map((player) => (
-                    <button
-                      key={player.name}
-                      type="button"
-                      onClick={() => navigateToPlayer(player.name)}
-                      className="bg-[#16213e] border border-[#2d3748] rounded-xl p-4 flex items-center gap-3 text-left hover:border-[#e94560]/40 transition-colors w-full"
-                    >
-                      <PlayerAvatar
-                        name={player.name}
-                        avatarUrl={playerByName(player.name)?.avatar_url}
-                        size={40}
+                <section>
+                  <SectionTitle>Son oyunlar</SectionTitle>
+                  <div className="bg-surface rounded-3xl overflow-hidden divide-y divide-line/60">
+                    {listGames.map((game) => (
+                      <FinishedGameRow
+                        key={game.id}
+                        game={game}
+                        rounds={roundsByGame[game.id] ?? []}
+                        onClick={() => setSelectedGameId(game.id)}
                       />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-white text-sm font-semibold truncate">{player.name}</p>
-                        <p className="text-[#718096] text-xs">
-                          {player.wins} kazanma • 🥇{player.firstPlaceCount} 🥈{player.secondPlaceCount} • Ort.{' '}
-                          {player.averageGameScore > 0 ? '+' : ''}
-                          {player.averageGameScore} puan • {player.okeyThrows} okey
-                        </p>
-                      </div>
-                      <ChevronRight size={16} className="text-[#718096] shrink-0" />
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            <section>
-              <SectionTitle>Son Oyunlar</SectionTitle>
-              <div className="flex flex-col gap-2">
-                {listGames.map((game, i) => {
-                  const subtype = game.game_subtype ?? (game.game_type === 'cezali_esli' ? 'esli' : 'solo')
-                  const type = game.game_type === 'cezali_esli' ? 'cezali_okey' : game.game_type
-                  return (
-                    <motion.button
-                      key={game.id}
+                    ))}
+                  </div>
+                  {hasMoreList && (
+                    <button
                       type="button"
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: i * 0.05 }}
-                      onClick={() => setSelectedGameId(game.id)}
-                      className="bg-[#16213e] border border-[#2d3748] rounded-xl p-4 text-left hover:border-[#e94560]/40 transition-colors w-full"
+                      onClick={() => setListVisibleCount((c) => c + PAGE_SIZE)}
+                      className="w-full h-12 mt-1 text-soft font-medium"
                     >
-                      <div className="flex items-center justify-between mb-2">
-                        <p className="text-white text-sm font-medium truncate">{game.players.join(', ')}</p>
-                        <p className="text-[#718096] text-xs shrink-0 ml-2">
-                          {formatGameDate(game.finished_at ?? game.created_at)}
-                        </p>
-                      </div>
-                      <p className="text-[#718096] text-xs">
-                        {getGameTypeLabel(type, subtype)} • {game.players.length} oyuncu
-                      </p>
-                    </motion.button>
-                  )
-                })}
-              </div>
-              {hasMoreList && (
-                <button
-                  type="button"
-                  onClick={() => setListVisibleCount((c) => c + PAGE_SIZE)}
-                  className="w-full mt-3 py-3 text-[#a0aec0] hover:text-white text-sm font-semibold transition-colors"
-                >
-                  Daha Eski →
-                </button>
-              )}
-            </section>
+                      Daha eskiler
+                    </button>
+                  )}
+                </section>
               </>
             )}
           </div>
@@ -506,61 +272,50 @@ function StatsPage() {
   )
 }
 
-function SectionTitle({ children }: { children: React.ReactNode }) {
-  return (
-    <h2 className="text-[#a0aec0] text-xs font-semibold uppercase tracking-wider mb-3">
-      {children}
-    </h2>
-  )
-}
-
-function SummaryCard({
-  icon,
-  label,
-  value,
-  color,
-}: {
-  icon: React.ReactNode
-  label: string
-  value: string
-  color?: 'gold' | 'red'
-}) {
-  const colorMap = {
-    gold: 'text-[#f5a623] bg-[#f5a623]/10',
-    red: 'text-red-400 bg-red-500/10',
-    default: 'text-blue-400 bg-blue-500/10',
-  }
-  const c = color ? colorMap[color] : colorMap.default
-
-  return (
-    <div className="bg-[#16213e] border border-[#2d3748] rounded-xl p-4">
-      <div className={`w-9 h-9 rounded-lg ${c} flex items-center justify-center mb-3`}>
-        {icon}
-      </div>
-      <p className="text-2xl font-bold text-white">{value}</p>
-      <p className="text-[#718096] text-xs mt-0.5">{label}</p>
-    </div>
-  )
-}
-
-function RecordRow({
-  icon,
-  title,
-  value,
-}: {
-  icon: React.ReactNode
+interface RecordItem {
   title: string
+  who: string
   value: string
-}) {
+  date?: string
+}
+
+function SectionTitle({ children }: { children: ReactNode }) {
+  return <h2 className="text-white text-lg font-semibold mb-3 px-1">{children}</h2>
+}
+
+function Count({ label, value }: { label: string; value: number }) {
   return (
-    <div className="p-4 flex gap-3">
-      <div className="w-8 h-8 rounded-lg bg-[#0f3460] text-[#a0aec0] flex items-center justify-center shrink-0">
-        {icon}
-      </div>
-      <div className="min-w-0">
-        <p className="text-[#a0aec0] text-xs font-semibold mb-1">{title}</p>
-        <p className="text-white text-sm">{value}</p>
-      </div>
+    <div className="px-1">
+      <p className="text-white font-score font-bold text-3xl tabular-nums leading-none">{value}</p>
+      <p className="text-soft text-sm mt-1.5">{label}</p>
     </div>
+  )
+}
+
+function RecordSection({ title, records }: { title: string; records: (RecordItem | null | undefined)[] }) {
+  const { avatarOf } = useSavedPlayers({ refresh: false })
+  const shown = records.filter((r): r is RecordItem => !!r)
+  if (shown.length === 0) return null
+  return (
+    <section>
+      <SectionTitle>{title}</SectionTitle>
+      <div className="bg-surface rounded-3xl divide-y divide-line/60">
+        {shown.map((record) => (
+          <div key={record.title} className="min-h-20 px-4 py-3 flex items-center gap-4">
+            {/* Eşli oyunda rekor takımındır: "Ayşe & Zeynep" */}
+            <AvatarStack
+              faces={record.who.split(' & ').map((name) => ({ name, avatarUrl: avatarOf(name) }))}
+              size={48}
+            />
+            <div className="flex-1 min-w-0">
+              <p className="text-soft text-sm truncate">{record.title}</p>
+              <p className="text-white font-medium truncate">{record.who}</p>
+              {record.date && <p className="text-muted text-sm truncate">{formatDate(record.date)}</p>}
+            </div>
+            <p className="text-white font-score font-bold text-2xl tabular-nums shrink-0">{record.value}</p>
+          </div>
+        ))}
+      </div>
+    </section>
   )
 }

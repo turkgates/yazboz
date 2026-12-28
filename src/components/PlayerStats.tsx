@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react'
-import { motion } from 'framer-motion'
 import type { Game, Round } from '@/types'
 import { fetchMyStatsGames } from '@/lib/socialSupabase'
 import {
@@ -8,20 +7,24 @@ import {
   filterGamesWithPlayer,
   getPlayerGameResult,
   getPlayerRoundScore,
-  getRankEmoji,
+  isRoundWinner,
 } from '@/lib/statsUtils'
 import {
-  is101Game,
   isBankoluGame,
   isCezaliGame,
   isSayiliGame,
   getSayiliEntityScore,
   getGameBadgeLabel,
+  is101Game,
+  matchesGameFilter,
+  type GameFilterKey,
+  type GameTypeFilter,
 } from '@/lib/gameTypes'
 import { computePlayerBankoluStats } from '@/lib/bankoluStatsUtils'
-import { OKEY_YUZBIR_FINISH_SCORES } from '@/lib/101calculations'
-import { formatGameDate } from '@/lib/dateUtils'
+import { formatDate } from '@/lib/dateUtils'
+import { scoreTone } from '@/lib/boardCells'
 import { GameResultModal } from '@/components/GameResultModal'
+import { GameTypeFilterTabs } from '@/components/GameTypeFilterTabs'
 
 export interface PlayerStatsProps {
   playerName: string
@@ -29,32 +32,6 @@ export interface PlayerStatsProps {
   games?: Game[]
   roundsByGame?: Record<string, Round[]>
   showHistory?: boolean
-}
-
-type GameTypeFilterKey = 'all' | 'cezali' | 'bankolu' | 'sayili' | '101'
-type SubtypeFilterKey = 'all' | 'solo' | 'esli'
-
-function matchesGameType(game: Game, filter: GameTypeFilterKey): boolean {
-  if (filter === 'all') return true
-  if (filter === 'cezali') {
-    return game.game_type === 'cezali_okey' || game.game_type === 'cezali_esli'
-  }
-  if (filter === 'bankolu') return game.game_type === 'bankolu_cezali_okey'
-  if (filter === 'sayili') return game.game_type === 'sayili_okey'
-  if (filter === '101') return game.game_type === '101_okey'
-  return true
-}
-
-function filterGames(
-  games: Game[],
-  gameTypeFilter: GameTypeFilterKey,
-  subtypeFilter: SubtypeFilterKey
-): Game[] {
-  return games.filter((g) => {
-    const typeMatch = matchesGameType(g, gameTypeFilter)
-    const subtypeMatch = subtypeFilter === 'all' || g.game_subtype === subtypeFilter
-    return typeMatch && subtypeMatch
-  })
 }
 
 function computeRoundWinStats(
@@ -74,12 +51,7 @@ function computeRoundWinStats(
       const score = getPlayerRoundScore(game, round, playerName)
       roundScoreTotal += score
 
-      const scores = game.players
-        .map((p) => getPlayerRoundScore(game, round, p))
-        .filter((s) => s !== 0 || Object.keys(round.scores).length > 0)
-      if (scores.length === 0) continue
-      const minScore = Math.min(...scores)
-      if (score === minScore) winnerRounds++
+      if (isRoundWinner(game, round, playerName)) winnerRounds++
     }
   }
 
@@ -96,19 +68,17 @@ function computeSpecialStats(
   playerName: string,
   games: Game[],
   roundsByGame: Record<string, Round[]>,
-  gameTypeFilter: GameTypeFilterKey
+  filter: GameTypeFilter
 ) {
   let fakeOkeyCount = 0
   let bankoCount = 0
   let indicatorCount = 0
   let sayiliFinishTotal = 0
   let sayiliGameCount = 0
-  let acmadanFinishCount = 0
 
-  const showCezali =
-    gameTypeFilter === 'all' || gameTypeFilter === 'cezali' || gameTypeFilter === 'bankolu'
-  const showSayili = gameTypeFilter === 'all' || gameTypeFilter === 'sayili'
-  const show101 = gameTypeFilter === 'all' || gameTypeFilter === '101'
+  const showCezali = includesAny(filter, ['cezali', 'bankolu'])
+  const showSayili = includesAny(filter, ['sayili'])
+  const show101 = includesAny(filter, ['101'])
 
   for (const game of games) {
     const gameRounds = roundsByGame[game.id] ?? []
@@ -136,16 +106,12 @@ function computeSpecialStats(
         }
       }
 
-      if (show101 && is101Game(game)) {
-        const score = getPlayerRoundScore(game, round, playerName)
-        if (score === OKEY_YUZBIR_FINISH_SCORES.normal) acmadanFinishCount++
-      }
     }
   }
 
   const stats101 = show101 ? computePlayer101Stats(playerName, games, roundsByGame) : null
   const statsBankolu =
-    showCezali && (gameTypeFilter === 'all' || gameTypeFilter === 'bankolu')
+    includesAny(filter, ['bankolu'])
       ? computePlayerBankoluStats(playerName, games.filter(isBankoluGame), roundsByGame)
       : null
 
@@ -157,45 +123,28 @@ function computeSpecialStats(
       sayiliGameCount > 0 ? Math.round(sayiliFinishTotal / sayiliGameCount) : null,
     stats101,
     statsBankolu,
-    acmadanFinishCount,
   }
 }
 
-function formatScore(score: number): string {
-  if (score > 0) return `+${score}`
-  return String(score)
+// Tür seçilmemişse hepsi görünür
+function includesAny(filter: GameTypeFilter, types: GameFilterKey[]): boolean {
+  const chosen = filter.filter((key) => key !== 'solo' && key !== 'esli')
+  return chosen.length === 0 || chosen.some((key) => types.includes(key))
 }
 
-function FilterChip({
-  label,
-  active,
-  onClick,
-}: {
-  label: string
-  active: boolean
-  onClick: () => void
-}) {
+function StatGroup({ title, stats }: { title: string; stats: [label: string, value: string | number][] }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
-        active
-          ? 'bg-[#e94560] text-white'
-          : 'bg-[#0f3460] text-[#a0aec0] hover:text-white'
-      }`}
-    >
-      {label}
-    </button>
-  )
-}
-
-function StatCard({ label, value, accent }: { label: string; value: string | number; accent?: string }) {
-  return (
-    <div className="bg-[#16213e] border border-[#2d3748] rounded-xl p-3">
-      <p className="text-[#718096] text-xs mb-1">{label}</p>
-      <p className={`font-bold text-lg ${accent ?? 'text-white'}`}>{value}</p>
-    </div>
+    <section>
+      <h2 className="text-white text-lg font-semibold mb-3 px-1">{title}</h2>
+      <dl className="bg-surface rounded-3xl px-4 divide-y divide-line/60">
+        {stats.map(([label, value]) => (
+          <div key={label} className="flex items-center justify-between gap-3 min-h-12">
+            <dt className="text-soft">{label}</dt>
+            <dd className="text-white font-score font-semibold text-xl tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   )
 }
 
@@ -211,8 +160,7 @@ export function PlayerStats({
   const [allRoundsByGame, setAllRoundsByGame] = useState<Record<string, Round[]>>(
     externalRoundsByGame ?? {}
   )
-  const [gameTypeFilter, setGameTypeFilter] = useState<GameTypeFilterKey>('all')
-  const [subtypeFilter, setSubtypeFilter] = useState<SubtypeFilterKey>('all')
+  const [filter, setFilter] = useState<GameTypeFilter>([])
   const [selectedGameId, setSelectedGameId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -235,8 +183,8 @@ export function PlayerStats({
   }, [playerName, ownerUserId, externalGames, externalRoundsByGame])
 
   const filteredGames = useMemo(
-    () => filterGames(allGames, gameTypeFilter, subtypeFilter),
-    [allGames, gameTypeFilter, subtypeFilter]
+    () => allGames.filter((game) => matchesGameFilter(game, filter)),
+    [allGames, filter]
   )
 
   const filteredRoundsByGame = useMemo(() => {
@@ -258,8 +206,8 @@ export function PlayerStats({
   )
 
   const specialStats = useMemo(
-    () => computeSpecialStats(playerName, filteredGames, filteredRoundsByGame, gameTypeFilter),
-    [playerName, filteredGames, filteredRoundsByGame, gameTypeFilter]
+    () => computeSpecialStats(playerName, filteredGames, filteredRoundsByGame, filter),
+    [playerName, filteredGames, filteredRoundsByGame, filter]
   )
 
   const fourthPlaceCount = useMemo(() => {
@@ -286,206 +234,166 @@ export function PlayerStats({
     })
   }, [filteredGames, filteredRoundsByGame, playerName])
 
-  const showCezaliStats =
-    gameTypeFilter === 'all' || gameTypeFilter === 'cezali' || gameTypeFilter === 'bankolu'
-  const showSayiliStats = gameTypeFilter === 'all' || gameTypeFilter === 'sayili'
-  const show101Stats = gameTypeFilter === 'all' || gameTypeFilter === '101'
 
   if (loading) {
     return (
       <div className="flex justify-center py-12">
-        <div className="w-8 h-8 border-3 border-[#e94560] border-t-transparent rounded-full animate-spin" />
+        <div className="w-8 h-8 border-3 border-accent border-t-transparent rounded-full animate-spin" />
       </div>
     )
   }
 
   if (!allGames.length) {
-    return <p className="text-[#718096] text-center py-8">Henüz oyun kaydı yok</p>
+    return <p className="text-muted text-center py-8">Henüz oyun kaydı yok</p>
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* Filters row 1 */}
-      <div>
-        <p className="text-[#718096] text-[10px] font-semibold uppercase tracking-wider mb-2">Oyun Türü</p>
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          {(
-            [
-              ['all', 'Tümü'],
-              ['cezali', 'Cezalı'],
-              ['bankolu', 'Bankolu'],
-              ['sayili', 'Sayılı'],
-              ['101', '101'],
-            ] as const
-          ).map(([key, label]) => (
-            <FilterChip
-              key={key}
-              label={label}
-              active={gameTypeFilter === key}
-              onClick={() => {
-                setGameTypeFilter(key)
-                if (key === 'all') setSubtypeFilter('all')
-              }}
-            />
-          ))}
-        </div>
-      </div>
+    <div className="flex flex-col gap-7">
+      <GameTypeFilterTabs value={filter} onChange={setFilter} />
 
-      {/* Filters row 2 */}
-      <div>
-        <p className="text-[#718096] text-[10px] font-semibold uppercase tracking-wider mb-2">Alt Tür</p>
-        <div className="flex gap-2">
-          {(
-            [
-              ['all', 'Tümü'],
-              ['solo', 'Tekli'],
-              ['esli', 'Eşli'],
-            ] as const
-          ).map(([key, label]) => (
-            <FilterChip
-              key={key}
-              label={label}
-              active={subtypeFilter === key}
-              onClick={() => setSubtypeFilter(key)}
-            />
-          ))}
-        </div>
-      </div>
-
-      {/* Summary 2x2 */}
-      <div className="grid grid-cols-2 gap-3">
-        <StatCard label="🎮 Toplam Oyun" value={profileStats.totalGames} />
-        <StatCard label="🏆 Kazanma Sayısı" value={profileStats.wins} accent="text-[#f5a623]" />
-        <StatCard label="🃏 Oyun Kazanma" value={`%${profileStats.winPercentage}`} accent="text-green-400" />
-        <StatCard label="🎯 El Kazanma" value={`%${roundStats.roundWinRate}`} accent="text-blue-400" />
-      </div>
-
-      {/* General stats */}
-      <div>
-        <p className="text-[#a0aec0] text-xs font-semibold uppercase tracking-wider mb-2">Genel</p>
-        <div className="grid grid-cols-2 gap-2">
-          <StatCard label="Toplam Oyun" value={profileStats.totalGames} />
-          <StatCard label="Kazanma" value={`${profileStats.wins} (%${profileStats.winPercentage})`} />
-          <StatCard label="🥇 1. Olma" value={profileStats.firstPlaceCount} />
-          <StatCard label="🥈 2. Olma" value={profileStats.secondPlaceCount} />
-          <StatCard label="🥉 3. Olma" value={profileStats.thirdPlaceCount} />
-          <StatCard label="4. Olma" value={fourthPlaceCount} />
-          <StatCard label="Ort. Oyun Puanı" value={formatScore(profileStats.averageGameScore)} />
-          <StatCard
-            label="En İyi Oyun"
-            value={profileStats.bestGame !== null ? formatScore(profileStats.bestGame) : '—'}
-            accent="text-green-400"
-          />
-          <StatCard
-            label="En Kötü Oyun"
-            value={profileStats.worstGame !== null ? formatScore(profileStats.worstGame) : '—'}
-            accent="text-red-400"
-          />
-        </div>
-      </div>
-
-      {/* Round stats */}
-      <div>
-        <p className="text-[#a0aec0] text-xs font-semibold uppercase tracking-wider mb-2">El Bazlı</p>
-        <div className="grid grid-cols-2 gap-2">
-          <StatCard label="Toplam El" value={roundStats.totalRounds} />
-          <StatCard
-            label="En İyi El"
-            value={profileStats.bestRound !== null ? formatScore(profileStats.bestRound) : '—'}
-            accent="text-green-400"
-          />
-          <StatCard
-            label="En Kötü El"
-            value={profileStats.worstRound !== null ? formatScore(profileStats.worstRound) : '—'}
-            accent="text-red-400"
-          />
-          <StatCard label="Ort. El Puanı" value={formatScore(roundStats.averageRoundScore)} />
-        </div>
-      </div>
-
-      {/* Special stats by type */}
-      {showCezaliStats && (
-        <div>
-          <p className="text-[#a0aec0] text-xs font-semibold uppercase tracking-wider mb-2">Cezalı / Bankolu</p>
-          <div className="grid grid-cols-2 gap-2">
-            <StatCard label="Okey Atma" value={profileStats.okeyCount} />
-            <StatCard label="Okeyi Yakma" value={profileStats.burnedCount} />
-            <StatCard label="Sahte Okey" value={specialStats.fakeOkeyCount} />
-            {(gameTypeFilter === 'all' || gameTypeFilter === 'bankolu') && specialStats.statsBankolu && (
-              <StatCard label="Banko Sayısı" value={specialStats.statsBankolu.totalBankos} />
-            )}
+      {filteredGames.length === 0 ? (
+        <p className="text-muted text-center py-6">Bu türde biten oyun yok</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-3 gap-2">
+            <HeadlineStat label="Oyun" value={profileStats.totalGames} />
+            <HeadlineStat label="Kazandı" value={profileStats.wins} />
+            <HeadlineStat label="Kazanma" value={`%${profileStats.winPercentage}`} highlight />
           </div>
-        </div>
-      )}
 
-      {showSayiliStats && (
-        <div>
-          <p className="text-[#a0aec0] text-xs font-semibold uppercase tracking-wider mb-2">Sayılı Okey</p>
-          <div className="grid grid-cols-2 gap-2">
-            <StatCard label="Gösterge Sayısı" value={specialStats.indicatorCount} />
-            <StatCard
-              label="Ort. Bitiş Sayısı"
-              value={specialStats.sayiliAvgFinish ?? '—'}
+          <section>
+            <h2 className="text-white text-lg font-semibold mb-3 px-1">Sıralama</h2>
+            <PlacementBars
+              counts={[
+                profileStats.firstPlaceCount,
+                profileStats.secondPlaceCount,
+                profileStats.thirdPlaceCount,
+                fourthPlaceCount,
+              ]}
             />
-          </div>
-        </div>
-      )}
+          </section>
 
-      {show101Stats && specialStats.stats101 && (
-        <div>
-          <p className="text-[#a0aec0] text-xs font-semibold uppercase tracking-wider mb-2">101 Okey</p>
-          <div className="grid grid-cols-2 gap-2">
-            <StatCard label="Elden Bitirme" value={specialStats.stats101.eldenCount} />
-            <StatCard label="Açmadan Bitirme" value={specialStats.acmadanFinishCount} />
-            <StatCard label="Elden + Okey" value={specialStats.stats101.eldenOkeyCount} />
-            <StatCard label="Ort. El Puanı" value={specialStats.stats101.avgRoundScore} />
-          </div>
-        </div>
-      )}
+          <StatGroup
+            title="Puanlar"
+            stats={[
+              ['Oyun ortalaması', profileStats.averageGameScore],
+              ['En iyi oyun', profileStats.bestGame ?? '–'],
+              ['En kötü oyun', profileStats.worstGame ?? '–'],
+              ['El ortalaması', roundStats.averageRoundScore],
+              ['En iyi el', profileStats.bestRound ?? '–'],
+              ['En kötü el', profileStats.worstRound ?? '–'],
+            ]}
+          />
 
-      {/* History */}
-      {showHistory && (
-        <div>
-          <p className="text-[#a0aec0] text-xs font-semibold uppercase tracking-wider mb-2">Son 10 Oyun</p>
-          {history.length === 0 ? (
-            <p className="text-[#718096] text-sm text-center py-6">Bu filtrede oyun yok</p>
-          ) : (
-            <div className="flex flex-col gap-2">
-              {history.map((item, i) => (
-                <motion.button
-                  key={item.game.id}
-                  type="button"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: i * 0.03 }}
-                  onClick={() => setSelectedGameId(item.game.id)}
-                  className="bg-[#16213e] border border-[#2d3748] rounded-xl p-3 text-left hover:border-[#e94560]/40 transition-colors w-full"
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className={`text-xs font-bold ${item.isWinner ? 'text-[#f5a623]' : 'text-[#718096]'}`}>
-                      {item.isWinner ? '🏆 Kazandı' : 'Kaybetti'} {getRankEmoji(item.rank)}
-                    </span>
-                    <span className="text-[#718096] text-xs">
-                      {formatGameDate(item.game.finished_at ?? item.game.created_at)}
-                    </span>
-                  </div>
-                  <p className="text-[#718096] text-xs mb-1">{getGameBadgeLabel(item.game)}</p>
-                  <p className={`text-sm font-bold ${item.total < 0 ? 'text-green-400' : item.total > 0 ? 'text-red-400' : 'text-white'}`}>
-                    Toplam: {isSayiliGame(item.game) ? item.total : formatScore(item.total)}
-                  </p>
-                </motion.button>
-              ))}
-            </div>
+          <StatGroup
+            title="Eller"
+            stats={[
+              ['Oynadığı el', roundStats.totalRounds],
+              ['Bittiği el', `${roundStats.winnerRounds} (%${roundStats.roundWinRate})`],
+              ...(includesAny(filter, ['cezali', 'bankolu'])
+                ? ([
+                    ['Okey attı', profileStats.okeyCount],
+                    ['Okeyi yaktı', profileStats.burnedCount],
+                    ['Sahte okeyde ceza yedi', specialStats.fakeOkeyCount],
+                  ] as [string, number][])
+                : []),
+              ...(specialStats.statsBankolu
+                ? ([['Banko dedi', specialStats.statsBankolu.totalBankos]] as [string, number][])
+                : []),
+            ]}
+          />
+
+          {specialStats.sayiliAvgFinish !== null && (
+            <StatGroup
+              title="Sayılı"
+              stats={[
+                ['Gösterge yaptı', specialStats.indicatorCount],
+                ['Ortalama bitiş sayısı', specialStats.sayiliAvgFinish],
+              ]}
+            />
           )}
-        </div>
+
+          {specialStats.stats101 && filteredGames.some(is101Game) && (
+            <StatGroup
+              title="101"
+              stats={[
+                ['El ortalaması', specialStats.stats101.avgRoundScore],
+                ['Elden bitti', specialStats.stats101.eldenCount],
+                ['Çiftten bitti', specialStats.stats101.ciftCount],
+                ['Elden bitip okey attı', specialStats.stats101.eldenOkeyCount],
+              ]}
+            />
+          )}
+        </>
+      )}
+
+      {showHistory && history.length > 0 && (
+        <section>
+          <h2 className="text-white text-lg font-semibold mb-3 px-1">Son oyunlar</h2>
+          <div className="bg-surface rounded-3xl overflow-hidden divide-y divide-line/60">
+            {history.map((item) => (
+              <button
+                key={item.game.id}
+                type="button"
+                onClick={() => setSelectedGameId(item.game.id)}
+                className="w-full min-h-16 px-4 py-3 flex items-center gap-3 text-left active:bg-raised"
+              >
+                <span
+                  className={`w-9 h-9 rounded-lg font-score font-semibold text-lg flex items-center justify-center shrink-0 ${
+                    item.isWinner ? 'bg-tile text-tile-ink' : 'bg-raised text-soft'
+                  }`}
+                >
+                  {item.rank}.
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-white font-medium truncate">{getGameBadgeLabel(item.game)}</span>
+                  <span className="block text-muted text-sm">
+                    {formatDate(item.game.finished_at ?? item.game.created_at)}
+                  </span>
+                </span>
+                <span className={`font-score font-semibold text-xl tabular-nums ${scoreTone(item.total)}`}>
+                  {item.total}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
       )}
 
       <GameResultModal
         gameId={selectedGameId ?? ''}
         isOpen={!!selectedGameId}
         onClose={() => setSelectedGameId(null)}
-        onViewScoreboard={() => setSelectedGameId(null)}
       />
+    </div>
+  )
+}
+
+function HeadlineStat({ label, value, highlight }: { label: string; value: string | number; highlight?: boolean }) {
+  return (
+    <div className={`rounded-3xl p-4 ${highlight ? 'bg-tile text-tile-ink' : 'bg-surface text-white'}`}>
+      <p className="font-score font-bold text-3xl tabular-nums leading-none">{value}</p>
+      <p className={`text-sm mt-1.5 ${highlight ? '' : 'text-soft'}`}>{label}</p>
+    </div>
+  )
+}
+
+function PlacementBars({ counts }: { counts: number[] }) {
+  const max = Math.max(1, ...counts)
+  return (
+    <div className="bg-surface rounded-3xl px-4 py-3 space-y-2">
+      {counts.map((count, i) => (
+        <div key={i} className="flex items-center gap-3">
+          <span className="w-6 text-soft shrink-0">{i + 1}.</span>
+          <span className="flex-1 h-3 rounded-full bg-raised overflow-hidden">
+            <span
+              className={`block h-full rounded-full ${i === 0 ? 'bg-gold' : 'bg-line-strong'}`}
+              style={{ width: `${(count / max) * 100}%` }}
+            />
+          </span>
+          <span className="w-8 text-right text-white font-score font-semibold text-lg tabular-nums">{count}</span>
+        </div>
+      ))}
     </div>
   )
 }

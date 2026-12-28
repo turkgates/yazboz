@@ -1,21 +1,28 @@
 import { createFileRoute, useNavigate, redirect } from '@tanstack/react-router'
-import { useEffect, useRef, useState } from 'react'
-import { motion } from 'framer-motion'
-import { supabase, createPlayer, getSessionUser, getLocalSession, fetchPlayers } from '@/lib/supabase'
-import { fetchGroupMembers, fetchPlayerSuggestionsWithSocial } from '@/lib/socialSupabase'
+import { useEffect, useState, type ReactNode } from 'react'
+import { supabase, getSessionUser, getLocalSession } from '@/lib/supabase'
+import { fetchGroupMembers } from '@/lib/socialSupabase'
 import { useSettingsStore, useGameStore } from '@/stores/gameStore'
-import { ArrowLeft, ChevronDown, Plus, Minus, User, Play } from 'lucide-react'
+import { AnimatePresence } from 'framer-motion'
+import { ChevronDown, Plus } from 'lucide-react'
 import { v4 as uuidv4 } from 'uuid'
-import { syncCreateGame } from '@/lib/gameSync'
-import type { Game, GameSubtype, GameType, OkeyYuzbirSettings, SavedPlayer, SayiliOkeySettings } from '@/types'
+import { loadGameWithRounds, syncCreateGame } from '@/lib/gameSync'
+import type { Game, GameSubtype, GameType, OkeyYuzbirSettings, SayiliOkeySettings } from '@/types'
 import { PlayerAvatar } from '@/components/PlayerAvatar'
-import { DEFAULT_101_SETTINGS, DEFAULT_SAYILI_SETTINGS } from '@/lib/gameTypes'
+import { Segmented } from '@/components/ui/Segmented'
+import { PageHeader } from '@/components/layout/PageHeader'
+import { PlayerPickerSheet } from '@/components/newGame/PlayerPickerSheet'
+import { NumberStepper } from '@/components/ui/NumberStepper'
+import { DEFAULT_101_SETTINGS, DEFAULT_SAYILI_SETTINGS, isEsliGame, isSayiliGame } from '@/lib/gameTypes'
+import { useSavedPlayers } from '@/hooks/useSavedPlayers'
 import { GameRulesModal } from '@/components/GameRulesModal'
 import type { GameRulesKey } from '@/lib/gameRules'
 
 export const Route = createFileRoute('/new-game')({
-  validateSearch: (search: Record<string, unknown>): { group?: string } => ({
+  // again: kadrosu ve ayarları tekrarlanacak oyun
+  validateSearch: (search: Record<string, unknown>): { group?: string; again?: string } => ({
     group: typeof search.group === 'string' ? search.group : undefined,
+    again: typeof search.again === 'string' ? search.again : undefined,
   }),
   beforeLoad: async () => {
     const session = await getLocalSession()
@@ -27,69 +34,59 @@ export const Route = createFileRoute('/new-game')({
 type MainCategory = 'cezali' | 'sayili' | '101' | 'bankolu'
 
 const MAX_PLAYERS = 4
-const PLAYERS_CACHE_KEY = 'yazboz-players-cache'
+
+const CATEGORY_BY_TYPE: Record<GameType, MainCategory> = {
+  cezali_okey: 'cezali',
+  cezali_esli: 'cezali',
+  sayili_okey: 'sayili',
+  '101_okey': '101',
+  bankolu_cezali_okey: 'bankolu',
+}
 
 const GAME_TYPES: {
   key: MainCategory
-  emoji: string
   label: string
   description: string
   rules: GameRulesKey
 }[] = [
-  { key: 'cezali', emoji: '🎴', label: 'Cezalı Okey', description: 'Ceza puanıyla oynanan klasik mod', rules: 'cezali_okey' },
-  { key: 'sayili', emoji: '🔢', label: 'Sayılı Okey', description: 'Sayı düşürerek oynanan mod', rules: 'sayili_okey' },
-  { key: 'bankolu', emoji: '💥', label: 'Bankolu', description: 'Banko zorunlu cezalı mod', rules: 'bankolu_cezali_okey' },
-  { key: '101', emoji: '💯', label: '101 Okey', description: 'Taş toplamlı bitiş sistemi', rules: 'yuzbir_okey' },
+  { key: 'cezali', label: 'Cezalı', description: 'Elde kalan taş, okeyin rengine göre katlanıp ceza yazılır.', rules: 'cezali_okey' },
+  { key: '101', label: '101', description: 'Yüz birle el açılır, açamayan 202 yazar.', rules: 'yuzbir_okey' },
+  { key: 'bankolu', label: 'Bankolu', description: 'Cezalı gibi, ama herkes oyun boyunca bir kez banko demek zorunda.', rules: 'bankolu_cezali_okey' },
+  { key: 'sayili', label: 'Sayılı', description: 'Her bitiş sayını düşürür, sıfıra ilk inen kazanır.', rules: 'sayili_okey' },
 ]
-
-interface PlayerSlot {
-  name: string
-  playerId: string | null
-}
 
 function NewGamePage() {
   const navigate = useNavigate()
-  const { group: groupId } = Route.useSearch()
+  const { group: groupId, again: againId } = Route.useSearch()
   const { settings: cezaliSettings } = useSettingsStore()
   const { startGame } = useGameStore()
 
   const [userId, setUserId] = useState<string | null>(null)
   const [category, setCategory] = useState<MainCategory>('cezali')
   const [subtype, setSubtype] = useState<GameSubtype>('solo')
-  const [slots, setSlots] = useState<PlayerSlot[]>([
-    { name: '', playerId: null },
-    { name: '', playerId: null },
-    { name: '', playerId: null },
-    { name: '', playerId: null },
-  ])
+  const [names, setNames] = useState<string[]>(['', '', '', ''])
+  // Açık olan yer seçme penceresi
+  const [seat, setSeat] = useState<number | null>(null)
   const [playerCount, setPlayerCount] = useState(4)
   const [totalRounds, setTotalRounds] = useState(cezaliSettings.defaultRounds)
   const [sayiliSettings, setSayiliSettings] = useState<SayiliOkeySettings>(DEFAULT_SAYILI_SETTINGS)
   const [yuzbirSettings, setYuzbirSettings] = useState<OkeyYuzbirSettings>(DEFAULT_101_SETTINGS)
-  const [winnersCount, setWinnersCount] = useState(2)
+  const [winnersCount, setWinnersCount] = useState(1)
+  const { players: savedPlayers, avatarOf } = useSavedPlayers()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [showRules, setShowRules] = useState(false)
-  const [showSettings, setShowSettings] = useState(false)
-  const [rulesGameType, setRulesGameType] = useState<GameRulesKey>('cezali_okey')
+  const [showDrops, setShowDrops] = useState(false)
 
   const isEsli = subtype === 'esli'
   const effectivePlayerCount = isEsli ? 4 : playerCount
+  // En az bir kişi kaybetmeli; eşlide tek takım kazanır
+  const maxWinners = isEsli ? 1 : effectivePlayerCount - 1
+  const effectiveWinners = Math.min(winnersCount, maxWinners)
 
   useEffect(() => {
-    getSessionUser().then(async ({ data }) => {
-      if (!data.user) return
-      setUserId(data.user.id)
-      if (!navigator.onLine) return
-      // İnternetsizken de kayıtlı oyuncular önerilebilsin
-      const { data: players } = await fetchPlayers(data.user.id)
-      if (players) localStorage.setItem(PLAYERS_CACHE_KEY, JSON.stringify(players))
-    })
+    getSessionUser().then(({ data }) => setUserId(data.user?.id ?? null))
   }, [])
-
-  useEffect(() => {
-    if (isEsli) setPlayerCount(4)
-  }, [isEsli])
 
   // Gruptan başlatılan oyunda üyeler hazır gelir, kişi kendini ilk sırada görür
   useEffect(() => {
@@ -99,38 +96,52 @@ function NewGamePage() {
         supabase.auth.getUser(),
         fetchGroupMembers(groupId),
       ])
-      const names = [...members]
+      const memberNames = [...members]
         .sort((a, b) => Number(b.user_id === user?.id) - Number(a.user_id === user?.id))
         .map((m) => m.profiles?.display_name?.trim())
         .filter((name): name is string => !!name)
         .slice(0, MAX_PLAYERS)
-      if (names.length < 2) return
+      if (memberNames.length < 2) return
 
-      setPlayerCount(names.length)
-      setSlots((prev) => prev.map((slot, i) => ({ ...slot, name: names[i] ?? '' })))
+      setPlayerCount(memberNames.length)
+      setNames((prev) => prev.map((_, i) => memberNames[i] ?? ''))
     }
     fillFromGroup()
   }, [groupId])
 
-  const handleCategoryChange = (cat: MainCategory) => {
-    setCategory(cat)
-    setSubtype('solo')
-    setError('')
-  }
-
-  const updateSlot = (index: number, update: Partial<PlayerSlot>) => {
-    setError('')
-    setSlots((prev) => {
-      const next = [...prev]
-      next[index] = { ...next[index], ...update }
-      return next
+  // Aynı kadroyla yeniden: oyuncular, tür ve ayarlar o oyundan gelir
+  useEffect(() => {
+    if (!againId) return
+    loadGameWithRounds(againId).then(({ game }) => {
+      if (!game) return
+      const { settings } = game
+      setCategory(CATEGORY_BY_TYPE[game.game_type])
+      setSubtype(isEsliGame(game) ? 'esli' : 'solo')
+      setNames((prev) => prev.map((_, i) => game.players[i] ?? ''))
+      setPlayerCount(game.players.length)
+      setWinnersCount(settings.winnersCount ?? 1)
+      if (isSayiliGame(game)) {
+        setSayiliSettings({ ...DEFAULT_SAYILI_SETTINGS, ...(settings as SayiliOkeySettings) })
+      } else {
+        setTotalRounds(game.total_rounds)
+      }
+      if (game.game_type === '101_okey') {
+        setYuzbirSettings({ ...DEFAULT_101_SETTINGS, ...(settings as OkeyYuzbirSettings) })
+      }
     })
+  }, [againId])
+
+  const fillSeat = (index: number, name: string) => {
+    setError('')
+    const next = names.map((prev, i) => (i === index ? name : prev))
+    setNames(next)
+    // Boş yer kaldıkça pencere sıradakine geçer
+    const empty = next.slice(0, effectivePlayerCount).findIndex((n) => !n)
+    setSeat(name && empty !== -1 ? empty : null)
   }
 
   const getPlayerNames = (): string[] =>
-    slots
-      .slice(0, effectivePlayerCount)
-      .map((s, i) => s.name.trim() || `Oyuncu ${i + 1}`)
+    names.slice(0, effectivePlayerCount).map((name, i) => name || `Oyuncu ${i + 1}`)
 
   const handleStart = async () => {
     const filledNames = getPlayerNames()
@@ -177,10 +188,10 @@ function NewGamePage() {
       katlamali: category === '101' ? yuzbirSettings.katlamali : undefined,
       banko_history: category === 'bankolu' ? {} : undefined,
       settings: category === 'sayili'
-        ? { ...sayiliSettings, winnersCount }
+        ? { ...sayiliSettings, winnersCount: effectiveWinners }
         : category === '101'
-          ? { ...yuzbirSettings, winnersCount }
-          : { ...cezaliSettings, winnersCount },
+          ? { ...yuzbirSettings, winnersCount: effectiveWinners }
+          : { ...cezaliSettings, winnersCount: effectiveWinners },
       finished_at: null,
     }
 
@@ -199,47 +210,48 @@ function NewGamePage() {
     }
 
     startGame(localGame)
-    navigate({ to: '/game/$gameId', params: { gameId } })
+    navigate({ to: '/game/$gameId', params: { gameId }, replace: true })
     setLoading(false)
   }
 
   const selectedType = GAME_TYPES.find((t) => t.key === category)!
+  const seated = names.slice(0, effectivePlayerCount)
+  const emptySeat = seated.findIndex((name) => !name)
+  const seatedKeys = new Set(seated.map((name) => name.toLocaleLowerCase('tr')))
+  const quickPlayers =
+    emptySeat === -1 ? [] : savedPlayers.filter((p) => !seatedKeys.has(p.name.toLocaleLowerCase('tr'))).slice(0, 12)
 
-  const settingsSummary = [
-    category === 'sayili' ? `Başlangıç ${sayiliSettings.startScore}` : `${totalRounds} el`,
-    `${winnersCount} kazanan`,
-    ...(category === '101' && yuzbirSettings.katlamali ? ['Katlamalı'] : []),
-  ].join(' · ')
-
-  const renderPlayerInput = (i: number) => (
-    <PlayerAutocompleteInput
+  const renderSeat = (i: number) => (
+    <button
       key={i}
-      index={i}
-      value={slots[i].name}
-      playerId={slots[i].playerId}
-      userId={userId}
-      onChange={(name, playerId) => updateSlot(i, { name, playerId })}
-    />
+      type="button"
+      onClick={() => setSeat(i)}
+      aria-label={names[i] ? `${names[i]}, değiştir` : `${i + 1}. oyuncuyu seç`}
+      className="min-w-0 rounded-2xl bg-raised active:bg-line px-1 pt-3 pb-2.5 flex flex-col items-center gap-2"
+    >
+      {names[i] ? (
+        <PlayerAvatar name={names[i]} avatarUrl={avatarOf(names[i])} tone={i} size={62} />
+      ) : (
+        <span className="w-[62px] h-[62px] rounded-full border-2 border-dashed border-line-strong text-soft flex items-center justify-center">
+          <Plus size={24} />
+        </span>
+      )}
+      <span className={`max-w-full truncate font-medium ${names[i] ? 'text-white' : 'text-muted'}`}>
+        {names[i] || `Oyuncu ${i + 1}`}
+      </span>
+    </button>
   )
 
-  return (
-    <div className="min-h-dvh bg-[#1a1a2e] flex flex-col">
-      <div className="bg-[#16213e] border-b border-[#2d3748] px-4 pt-safe-top">
-        <div className="flex items-center gap-3 py-3 max-w-lg mx-auto">
-          <button
-            onClick={() => navigate({ to: '/home' })}
-            aria-label="Geri"
-            className="w-9 h-9 flex items-center justify-center rounded-xl bg-[#0f3460] text-[#a0aec0]"
-          >
-            <ArrowLeft size={18} />
-          </button>
-          <h1 className="text-lg font-bold text-white">Yeni Oyun</h1>
-        </div>
-      </div>
+  const updateSayili = (changes: Partial<SayiliOkeySettings>) =>
+    setSayiliSettings((prev) => ({ ...prev, ...changes }))
 
-      <div className="flex-1 px-4 pt-4 pb-32 max-w-lg mx-auto w-full space-y-5">
+  return (
+    <div className="min-h-dvh">
+      <PageHeader title="Yeni oyun" />
+
+      <main className="px-4 pt-1 pb-36 max-w-lg mx-auto space-y-7">
         <section>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-4 gap-2">
             {GAME_TYPES.map((type) => {
               const isSelected = category === type.key
               return (
@@ -247,449 +259,257 @@ function NewGamePage() {
                   key={type.key}
                   type="button"
                   aria-pressed={isSelected}
-                  onClick={() => handleCategoryChange(type.key)}
-                  className={`h-14 px-3 rounded-2xl border flex items-center gap-2.5 text-left transition-colors ${
+                  onClick={() => {
+                    setCategory(type.key)
+                    setError('')
+                  }}
+                  className={`h-14 rounded-2xl font-semibold ${
                     isSelected
-                      ? 'bg-[#e94560]/15 border-[#e94560]'
-                      : 'bg-[#16213e] border-[#2d3748]'
+                      ? 'bg-tile text-tile-ink shadow-[0_3px_0_var(--color-tile-edge)]'
+                      : 'bg-surface text-white active:bg-raised'
                   }`}
                 >
-                  <span className="text-xl">{type.emoji}</span>
-                  <span className="text-white text-sm font-semibold leading-tight">{type.label}</span>
+                  {type.label}
                 </button>
               )
             })}
           </div>
-          <div className="flex items-center justify-between gap-3 mt-2 px-1">
-            <p className="text-[#718096] text-xs">{selectedType.description}</p>
+          <div className="flex items-center justify-between gap-4 mt-3 px-1">
+            <p className="text-soft text-sm">{selectedType.description}</p>
             <button
               type="button"
-              onClick={() => {
-                setRulesGameType(selectedType.rules)
-                setShowRules(true)
-              }}
-              className="text-[#a0aec0] text-xs font-medium underline underline-offset-2 shrink-0"
+              onClick={() => setShowRules(true)}
+              className="h-10 px-1 text-accent-bright text-sm font-medium shrink-0"
             >
               Kurallar
             </button>
           </div>
         </section>
 
-        <Segmented
-          options={[
-            { value: 'solo' as GameSubtype, label: 'Tekli' },
-            { value: 'esli' as GameSubtype, label: 'Eşli' },
-          ]}
-          value={subtype}
-          onChange={setSubtype}
-        />
-
         <section>
-          <div className="flex items-center justify-between mb-2 min-h-8">
-            <p className="text-[#a0aec0] text-sm font-medium">Oyuncular</p>
-            {!isEsli && (
-              <div className="w-32">
-                <Segmented
-                  size="sm"
-                  options={[2, 3, 4].map((count) => ({ value: count, label: String(count) }))}
-                  value={playerCount}
-                  onChange={setPlayerCount}
-                />
-              </div>
-            )}
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <h2 className="text-white text-lg font-semibold px-1">Oyuncular</h2>
+            <div className="w-40">
+              <Segmented
+                size="sm"
+                options={[
+                  { value: 'solo' as GameSubtype, label: 'Tekli' },
+                  { value: 'esli' as GameSubtype, label: 'Eşli' },
+                ]}
+                value={subtype}
+                onChange={setSubtype}
+              />
+            </div>
           </div>
 
           {isEsli ? (
-            <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-2">
               {[0, 1].map((team) => (
-                <div key={team} className="flex flex-col gap-2">
-                  <p className="text-[#718096] text-xs font-medium px-1">Takım {team + 1}</p>
-                  {renderPlayerInput(team * 2)}
-                  {renderPlayerInput(team * 2 + 1)}
+                <div key={team} className="bg-surface rounded-3xl p-1.5">
+                  <p className="text-soft text-sm text-center h-8 flex items-center justify-center">{team + 1}. takım</p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {renderSeat(team * 2)}
+                    {renderSeat(team * 2 + 1)}
+                  </div>
                 </div>
               ))}
             </div>
           ) : (
-            <div className="flex flex-col gap-2">
-              {Array.from({ length: effectivePlayerCount }).map((_, i) => renderPlayerInput(i))}
+            <>
+              <div
+                className="grid gap-1.5 p-1.5 bg-surface rounded-3xl"
+                style={{ gridTemplateColumns: `repeat(${playerCount}, minmax(0, 1fr))` }}
+              >
+                {seated.map((_, i) => renderSeat(i))}
+              </div>
+              <div className="mt-2">
+                <Segmented
+                  size="sm"
+                  options={[2, 3, MAX_PLAYERS].map((count) => ({ value: count, label: `${count} kişi` }))}
+                  value={playerCount}
+                  onChange={setPlayerCount}
+                />
+              </div>
+            </>
+          )}
+
+          {quickPlayers.length > 0 && (
+            <div className="flex gap-3 overflow-x-auto no-scrollbar mt-5 -mx-4 px-4 pb-1">
+              {quickPlayers.map((player) => (
+                <button
+                  key={player.id}
+                  type="button"
+                  aria-label={`${player.name} otursun`}
+                  onClick={() => setNames((prev) => prev.map((name, i) => (i === emptySeat ? player.name : name)))}
+                  className="w-16 shrink-0 flex flex-col items-center gap-1.5"
+                >
+                  <PlayerAvatar name={player.name} avatarUrl={player.avatar_url} size={54} />
+                  <span className="max-w-full text-soft text-sm truncate">{player.name}</span>
+                </button>
+              ))}
             </div>
           )}
         </section>
 
-        <section className="bg-[#16213e] border border-[#2d3748] rounded-2xl overflow-hidden">
+        <section className="bg-surface rounded-2xl px-4 divide-y divide-line/60">
+          {category !== 'sayili' && (
+            <SettingRow label="El sayısı">
+              <NumberStepper value={totalRounds} min={1} max={50} onChange={setTotalRounds} />
+            </SettingRow>
+          )}
+          {maxWinners > 1 && (
+            <SettingRow label="Kaç kişi kazanır?">
+              <NumberStepper value={effectiveWinners} min={1} max={maxWinners} onChange={setWinnersCount} />
+            </SettingRow>
+          )}
+          {category === '101' && (
+            <SettingRow
+              label="Katlamalı"
+              detail="Aynı elde sonra açan, öncekinden en az 1 fazlasıyla açar. Yeni elde baraj başa döner."
+            >
+              <OnOffToggle
+                label="Katlamalı"
+                value={yuzbirSettings.katlamali}
+                onChange={(katlamali) => setYuzbirSettings((s) => ({ ...s, katlamali }))}
+              />
+            </SettingRow>
+          )}
+          {category === 'sayili' && (
+            <>
+              <SettingRow label="Başlangıç sayısı">
+                <NumberStepper
+                  value={sayiliSettings.startScore}
+                  min={1}
+                  max={99}
+                  onChange={(startScore) => updateSayili({ startScore })}
+                />
+              </SettingRow>
+              <SettingRow label="Gösterge">
+                <OnOffToggle
+                  label="Gösterge"
+                  value={sayiliSettings.showIndicator}
+                  onChange={(showIndicator) => updateSayili({ showIndicator })}
+                />
+              </SettingRow>
+              <button
+                type="button"
+                aria-expanded={showDrops}
+                onClick={() => setShowDrops(!showDrops)}
+                className="w-full min-h-16 flex items-center justify-between gap-3 text-white font-medium"
+              >
+                Kaç düşer?
+                <ChevronDown size={20} className={`text-soft transition-transform ${showDrops ? 'rotate-180' : ''}`} />
+              </button>
+              {showDrops && (
+                <>
+                  {sayiliSettings.showIndicator && (
+                    <SettingRow label="Gösterge yapan">
+                      <NumberStepper
+                        prefix="-"
+                        value={sayiliSettings.indicatorValue}
+                        min={1}
+                        max={10}
+                        onChange={(indicatorValue) => updateSayili({ indicatorValue })}
+                      />
+                    </SettingRow>
+                  )}
+                  <SettingRow label="Normal biten">
+                    <NumberStepper
+                      prefix="-"
+                      value={sayiliSettings.normalFinish}
+                      min={1}
+                      max={20}
+                      onChange={(normalFinish) => updateSayili({ normalFinish })}
+                    />
+                  </SettingRow>
+                  <SettingRow label="Okey atan ya da çiftten biten">
+                    <NumberStepper
+                      prefix="-"
+                      value={sayiliSettings.okeyOrDouble}
+                      min={1}
+                      max={20}
+                      onChange={(okeyOrDouble) => updateSayili({ okeyOrDouble })}
+                    />
+                  </SettingRow>
+                  <SettingRow label="Çiftten bitip okey atan">
+                    <NumberStepper
+                      prefix="-"
+                      value={sayiliSettings.okeyAndDouble}
+                      min={1}
+                      max={30}
+                      onChange={(okeyAndDouble) => updateSayili({ okeyAndDouble })}
+                    />
+                  </SettingRow>
+                </>
+              )}
+            </>
+          )}
+        </section>
+      </main>
+
+      <div className="fixed bottom-0 inset-x-0 z-30 bg-page pb-safe">
+        <div className="max-w-lg mx-auto px-4 pt-3">
+          {error && <p className="text-danger text-sm mb-2 text-center">{error}</p>}
           <button
             type="button"
-            aria-expanded={showSettings}
-            onClick={() => setShowSettings(!showSettings)}
-            className="w-full min-h-12 px-4 flex items-center justify-between gap-3 text-left"
-          >
-            <span className="text-white text-sm font-medium">Ayarlar</span>
-            <span className="flex items-center gap-2 text-[#718096] text-xs min-w-0">
-              <span className="truncate">{settingsSummary}</span>
-              <ChevronDown size={16} className={`shrink-0 transition-transform ${showSettings ? 'rotate-180' : ''}`} />
-            </span>
-          </button>
-
-          {showSettings && (
-            <div className="px-4 pb-4 pt-1 space-y-4 border-t border-[#2d3748]">
-              <div className="pt-3 space-y-4">
-                {category !== 'sayili' && (
-                  <SettingRow label="El sayısı">
-                    <NumberStepper value={totalRounds} min={5} max={21} onChange={setTotalRounds} />
-                  </SettingRow>
-                )}
-
-                <SettingRow label="Kaç kişi kazanır?">
-                  <NumberStepper value={winnersCount} min={1} max={3} onChange={setWinnersCount} />
-                </SettingRow>
-
-                {category === '101' && (
-                  <>
-                    <SettingRow label="Katlamalı">
-                      <OnOffToggle
-                        value={yuzbirSettings.katlamali}
-                        onChange={(katlamali) => setYuzbirSettings((s) => ({ ...s, katlamali }))}
-                      />
-                    </SettingRow>
-                    {yuzbirSettings.katlamali && (
-                      <p className="text-[#718096] text-xs">
-                        Her elde en az, önceki elin en yüksek açılışının 1 fazlasıyla açılır.
-                      </p>
-                    )}
-                  </>
-                )}
-
-                {category === 'sayili' && (
-                  <>
-                    <SettingRow label="Başlangıç sayısı">
-                      <NumberStepper
-                        value={sayiliSettings.startScore}
-                        min={1}
-                        max={99}
-                        onChange={(v) => setSayiliSettings((s) => ({ ...s, startScore: v }))}
-                      />
-                    </SettingRow>
-                    <SettingRow label="Gösterge">
-                      <OnOffToggle
-                        value={sayiliSettings.showIndicator}
-                        onChange={(showIndicator) => setSayiliSettings((s) => ({ ...s, showIndicator }))}
-                      />
-                    </SettingRow>
-                    {sayiliSettings.showIndicator && (
-                      <SettingRow label="Gösterge düşüşü">
-                        <NumberStepper
-                          value={sayiliSettings.indicatorValue}
-                          min={1}
-                          max={10}
-                          onChange={(v) => setSayiliSettings((s) => ({ ...s, indicatorValue: v }))}
-                        />
-                      </SettingRow>
-                    )}
-                    <SettingRow label="Normal bitiş">
-                      <NumberStepper
-                        value={sayiliSettings.normalFinish}
-                        min={1}
-                        max={20}
-                        onChange={(v) => setSayiliSettings((s) => ({ ...s, normalFinish: v }))}
-                      />
-                    </SettingRow>
-                    <SettingRow label="Okey veya çiftten">
-                      <NumberStepper
-                        value={sayiliSettings.okeyOrDouble}
-                        min={1}
-                        max={20}
-                        onChange={(v) => setSayiliSettings((s) => ({ ...s, okeyOrDouble: v }))}
-                      />
-                    </SettingRow>
-                    <SettingRow label="Okey ve çiftten">
-                      <NumberStepper
-                        value={sayiliSettings.okeyAndDouble}
-                        min={1}
-                        max={30}
-                        onChange={(v) => setSayiliSettings((s) => ({ ...s, okeyAndDouble: v }))}
-                      />
-                    </SettingRow>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-        </section>
-      </div>
-
-      <div className="fixed bottom-0 inset-x-0 z-10 bg-[#1a1a2e]/95 backdrop-blur border-t border-[#2d3748] safe-bottom">
-        <div className="max-w-lg mx-auto px-4 pt-3 pb-4">
-          {error && <p className="text-red-400 text-sm mb-2 text-center">{error}</p>}
-          <motion.button
-            whileTap={{ scale: 0.97 }}
             onClick={handleStart}
             disabled={loading}
-            className="w-full h-14 bg-[#e94560] hover:bg-[#c73652] disabled:opacity-60 text-white font-bold rounded-2xl flex items-center justify-center gap-2 text-base shadow-lg shadow-[#e94560]/20 transition-colors"
+            className="w-full h-14 bg-accent active:bg-accent-hover disabled:opacity-60 text-white text-lg font-semibold rounded-2xl"
           >
-            {loading ? (
-              <div className="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin" />
-            ) : (
-              <>
-                <Play size={20} />
-                Oyunu Başlat
-              </>
-            )}
-          </motion.button>
+            {loading ? 'Başlatılıyor...' : 'Başlat'}
+          </button>
         </div>
       </div>
 
-      <GameRulesModal
-        gameType={rulesGameType}
-        isOpen={showRules}
-        onClose={() => setShowRules(false)}
-      />
+      <AnimatePresence>
+        {seat !== null && (
+          <PlayerPickerSheet
+            title={isEsli ? `${Math.floor(seat / 2) + 1}. takım, ${(seat % 2) + 1}. oyuncu` : `${seat + 1}. oyuncu`}
+            userId={userId}
+            current={names[seat]}
+            taken={seated}
+            onPick={(name) => fillSeat(seat, name)}
+            onClose={() => setSeat(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      <GameRulesModal gameType={selectedType.rules} isOpen={showRules} onClose={() => setShowRules(false)} />
     </div>
   )
 }
 
-function Segmented<T extends string | number>({
-  options,
+function OnOffToggle({
+  label,
   value,
   onChange,
-  size = 'md',
 }: {
-  options: { value: T; label: string }[]
-  value: T
-  onChange: (value: T) => void
-  size?: 'md' | 'sm'
+  label: string
+  value: boolean
+  onChange: (value: boolean) => void
 }) {
-  return (
-    <div className="flex gap-1 p-1 bg-[#16213e] border border-[#2d3748] rounded-xl">
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          aria-pressed={value === option.value}
-          onClick={() => onChange(option.value)}
-          className={`flex-1 rounded-lg font-semibold transition-colors ${
-            size === 'sm' ? 'h-7 text-xs' : 'h-10 text-sm'
-          } ${value === option.value ? 'bg-[#e94560] text-white' : 'text-[#a0aec0]'}`}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-function OnOffToggle({ value, onChange }: { value: boolean; onChange: (value: boolean) => void }) {
   return (
     <button
       type="button"
       role="switch"
+      aria-label={label}
       aria-checked={value}
       onClick={() => onChange(!value)}
-      className={`w-12 h-7 rounded-full p-0.5 transition-colors ${value ? 'bg-[#e94560]' : 'bg-[#2d3748]'}`}
+      className={`w-14 h-8 rounded-full p-1 shrink-0 transition-colors ${value ? 'bg-accent' : 'bg-line-strong'}`}
     >
-      <span className={`block w-6 h-6 rounded-full bg-white transition-transform ${value ? 'translate-x-5' : ''}`} />
+      <span className={`block w-6 h-6 rounded-full bg-white transition-transform ${value ? 'translate-x-6' : ''}`} />
     </button>
   )
 }
 
-function SettingRow({ label, children }: { label: string; children: React.ReactNode }) {
+function SettingRow({ label, detail, children }: { label: string; detail?: string; children: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <span className="text-[#a0aec0] text-sm">{label}</span>
+    <div className="flex items-center justify-between gap-3 min-h-16 py-2">
+      <span className="min-w-0">
+        <span className="block text-white font-medium">{label}</span>
+        {detail && <span className="block text-muted text-sm mt-0.5">{detail}</span>}
+      </span>
       {children}
-    </div>
-  )
-}
-
-function NumberStepper({
-  value,
-  min,
-  max,
-  onChange,
-}: {
-  value: number
-  min: number
-  max: number
-  onChange: (v: number) => void
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      <button
-        type="button"
-        onClick={() => onChange(Math.max(min, value - 1))}
-        className="w-8 h-8 rounded-lg bg-[#0f3460] text-white flex items-center justify-center"
-      >
-        <Minus size={14} />
-      </button>
-      <span className="text-white font-bold w-8 text-center">{value}</span>
-      <button
-        type="button"
-        onClick={() => onChange(Math.min(max, value + 1))}
-        className="w-8 h-8 rounded-lg bg-[#0f3460] text-white flex items-center justify-center"
-      >
-        <Plus size={14} />
-      </button>
-    </div>
-  )
-}
-
-interface SuggestionItem {
-  id?: string
-  name: string
-  avatar_url?: string | null
-  isGroupMember?: boolean
-  groupName?: string
-  isFriend?: boolean
-  isSelf?: boolean
-}
-
-function PlayerAutocompleteInput({
-  index,
-  value,
-  playerId,
-  userId,
-  onChange,
-}: {
-  index: number
-  value: string
-  playerId: string | null
-  userId: string | null
-  onChange: (name: string, playerId: string | null) => void
-}) {
-  const [suggestions, setSuggestions] = useState<SuggestionItem[]>([])
-  const [open, setOpen] = useState(false)
-  const [creating, setCreating] = useState(false)
-  const containerRef = useRef<HTMLDivElement>(null)
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
-
-  const search = (query: string) => {
-    if (!userId || !query.trim()) {
-      setSuggestions([])
-      return
-    }
-
-    if (!navigator.onLine) {
-      const cached = JSON.parse(localStorage.getItem(PLAYERS_CACHE_KEY) ?? '[]') as SavedPlayer[]
-      const lower = query.trim().toLowerCase()
-      setSuggestions(
-        cached
-          .filter((p) => p.name.toLowerCase().includes(lower))
-          .map((p) => ({ id: p.id, name: p.name, avatar_url: p.avatar_url }))
-      )
-      return
-    }
-
-    fetchPlayerSuggestionsWithSocial(userId, query.trim()).then((results) => {
-      setSuggestions(
-        results.map((r) => ({
-          id: r.id,
-          name: r.name,
-          avatar_url: r.avatarUrl,
-          isGroupMember: r.isGroupMember,
-          groupName: r.groupName,
-          isFriend: r.isFriend,
-          isSelf: r.isSelf,
-        }))
-      )
-    })
-  }
-
-  const handleInputChange = (text: string) => {
-    onChange(text, null)
-    setOpen(true)
-    if (debounceRef.current) clearTimeout(debounceRef.current)
-    debounceRef.current = setTimeout(() => search(text), 200)
-  }
-
-  const handleSelect = (s: SuggestionItem) => {
-    onChange(s.name, s.id ?? null)
-    setOpen(false)
-    setSuggestions([])
-  }
-
-  const handleCreate = async () => {
-    if (!userId || !value.trim() || creating) return
-    setCreating(true)
-    const newId = uuidv4()
-    const { data, error } = await createPlayer({ id: newId, user_id: userId, name: value.trim(), avatar_url: null })
-    setCreating(false)
-    if (data) { onChange(data.name, data.id); setOpen(false); setSuggestions([]) }
-    else console.error('Create player error:', error)
-  }
-
-  const trimmed = value.trim()
-  const hasExactMatch = suggestions.some((s) => s.name.toLowerCase() === trimmed.toLowerCase())
-  const showCreateOption = trimmed.length > 0 && !hasExactMatch && navigator.onLine
-
-  return (
-    <div ref={containerRef} className="relative">
-      <User size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#718096] z-10" />
-      <input
-        type="text"
-        placeholder={`Oyuncu ${index + 1}`}
-        value={value}
-        onChange={(e) => handleInputChange(e.target.value)}
-        onFocus={() => { setOpen(true); if (value.trim()) search(value) }}
-        maxLength={20}
-        className="w-full bg-[#16213e] border border-[#2d3748] rounded-xl py-3 pl-10 pr-4 text-white placeholder-[#718096] focus:outline-none focus:border-[#e94560] transition-colors text-sm"
-      />
-      {open && trimmed.length > 0 && (
-        <div className="absolute left-0 right-0 top-full mt-1 bg-[#16213e] border border-[#2d3748] rounded-xl overflow-hidden z-20 shadow-xl">
-          {suggestions.map((s, i) => (
-            <button
-              key={s.id ?? `${s.name}-${i}`}
-              type="button"
-              onClick={() => handleSelect(s)}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-[#0f3460] transition-colors ${
-                playerId && playerId === s.id ? 'bg-[#e94560]/10' : ''
-              }`}
-            >
-              <PlayerAvatar name={s.name} avatarUrl={s.avatar_url} size={28} />
-              <div className="flex-1 min-w-0">
-                <p className="text-white text-sm">{s.name}</p>
-                {s.isSelf && (
-                  <p className="text-[#e94560] text-[10px]">Sen</p>
-                )}
-                {s.isFriend && !s.isSelf && (
-                  <p className="text-[#718096] text-[10px]">Arkadaş ✓</p>
-                )}
-                {s.isGroupMember && s.groupName && (
-                  <p className="text-[#718096] text-[10px] flex items-center gap-1">
-                    👥 {s.groupName}
-                  </p>
-                )}
-              </div>
-            </button>
-          ))}
-          {showCreateOption && (
-            <button
-              type="button"
-              onClick={handleCreate}
-              disabled={creating}
-              className="w-full flex items-center gap-2 px-3 py-2.5 text-left text-[#e94560] hover:bg-[#0f3460] border-t border-[#2d3748] text-sm font-medium disabled:opacity-50"
-            >
-              {creating ? (
-                <div className="w-4 h-4 border-2 border-[#e94560] border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <Plus size={16} />
-              )}
-              + &apos;{trimmed}&apos; oyuncusunu kaydet
-            </button>
-          )}
-          {suggestions.length === 0 && !showCreateOption && navigator.onLine && (
-            <p className="px-3 py-2.5 text-[#718096] text-sm">Eşleşme yok</p>
-          )}
-        </div>
-      )}
     </div>
   )
 }

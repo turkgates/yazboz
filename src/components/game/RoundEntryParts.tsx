@@ -1,150 +1,124 @@
 import type { ReactNode } from 'react'
-import { motion } from 'framer-motion'
-import { Check, X } from 'lucide-react'
+import { Trophy } from 'lucide-react'
+import { PlayerAvatar } from '@/components/PlayerAvatar'
+import { useLandscapeBoard } from '@/hooks/useLandscapeBoard'
+import { useSavedPlayers } from '@/hooks/useSavedPlayers'
 import type { Color } from '@/types'
-import { COLOR_LABELS } from '@/types'
+import { COLOR_HEX, COLOR_LABELS } from '@/types'
+import { scoreCell, scoreTone } from '@/lib/boardCells'
 
 const COLORS: Color[] = ['black', 'red', 'yellow', 'green']
-const COLOR_SWATCHES: Record<Color, string> = {
-  black: 'bg-[#111] ring-1 ring-white/30',
-  red: 'bg-[#e74c3c]',
-  yellow: 'bg-[#f5c518]',
-  green: 'bg-[#27ae60]',
-}
-
-export function EntrySheet({
-  title,
-  onClose,
-  footer,
-  children,
-}: {
-  title: string
-  onClose: () => void
-  footer?: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-end justify-center"
-      onClick={onClose}
-    >
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
-      <motion.div
-        initial={{ y: '100%' }}
-        animate={{ y: 0 }}
-        exit={{ y: '100%' }}
-        transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-        onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-lg bg-[#16213e] rounded-t-3xl border-t border-x border-[#2d3748] overflow-hidden safe-bottom max-h-[92dvh] flex flex-col"
-      >
-        <div className="flex items-center justify-between px-5 pt-3 pb-2 shrink-0">
-          <h3 className="text-white font-bold text-lg">{title}</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Kapat"
-            className="w-9 h-9 rounded-full bg-[#0f3460] text-[#a0aec0] flex items-center justify-center"
-          >
-            <X size={18} />
-          </button>
-        </div>
-        <div className="flex-1 overflow-y-auto px-5 pb-3 space-y-3.5">{children}</div>
-        {footer && <div className="px-5 pt-3 pb-4 shrink-0 border-t border-[#2d3748]">{footer}</div>}
-      </motion.div>
-    </motion.div>
-  )
-}
 
 export function EntrySection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
-      <p className="text-[#a0aec0] text-sm font-medium mb-1.5">{title}</p>
+      <p className="text-white font-semibold mb-2">{title}</p>
       {children}
     </section>
   )
 }
 
-// Eksik seçim varsa düğme nedenini kendi üzerinde söyler
-export function SaveButton({
-  saving,
-  missing,
-  onClick,
-}: {
-  saving: boolean
-  missing: string | null
-  onClick: () => void
-}) {
+// Dik ekranda alt alta, yan çevrilince oyuncular solda, elin bilgileri sağda durur
+export function EntryLayout({ columns, children }: { columns: ReactNode; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={saving || !!missing}
-      className="w-full h-13 bg-green-500 disabled:bg-[#2d3748] disabled:text-[#a0aec0] text-white font-bold rounded-xl transition-colors"
-    >
-      {saving ? 'Kaydediliyor...' : (missing ?? 'Kaydet')}
-    </button>
+    <div className="flex flex-col gap-5 wide:grid wide:grid-cols-[1.35fr_1fr] wide:gap-6">
+      <div>{columns}</div>
+      <div className="flex flex-col gap-5">{children}</div>
+    </div>
   )
 }
 
-export function ScoreText({ score }: { score: number | null | undefined }) {
-  if (score === null || score === undefined) {
-    return <span className="text-[#4a5568] font-bold tabular-nums">—</span>
-  }
-  const tone = score < 0 ? 'text-green-400' : score > 0 ? 'text-red-400' : 'text-[#718096]'
-  return <span className={`font-bold tabular-nums ${tone}`}>{score > 0 ? `+${score}` : score}</span>
+export function BankoBadge() {
+  return (
+    <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 px-2 rounded-full bg-gold text-tile-ink text-xs font-bold leading-5">
+      Banko
+    </span>
+  )
 }
 
-export function WinnerPicker({
+export interface WinnerOption {
+  key: string
+  players: string[]
+}
+
+// Elin ilk adımı: ekranı dolduran oyuncu kartlarından biten seçilir
+export function WinnerStep({
+  title = 'Kim bitti?',
   options,
-  selected,
-  onSelect,
-  scores,
-  singleColumn = false,
-  noWinner,
+  players,
+  paired = false,
+  badge,
+  onPick,
+  onNoWinner,
 }: {
-  options: string[]
-  selected: string | null
-  onSelect: (option: string) => void
-  scores?: Record<string, number | null | undefined>
-  singleColumn?: boolean
-  noWinner?: { selected: boolean; onSelect: () => void }
+  title?: string
+  options: WinnerOption[]
+  // Yazbozdaki sıra: kişinin rengi her ekranda aynı kalır
+  players: string[]
+  // Yan yana duran iki kart aynı takımdandır
+  paired?: boolean
+  badge?: (player: string) => ReactNode
+  onPick: (key: string) => void
+  onNoWinner?: () => void
 }) {
+  const { avatarOf } = useSavedPlayers({ refresh: false })
+  const wide = useLandscapeBoard()
+  const isTeam = options.some((option) => option.players.length > 1)
+  const avatarSize = wide ? 84 : 124
+
+  const card = (option: WinnerOption, className = '') => (
+    <button
+      key={option.key}
+      type="button"
+      onClick={() => onPick(option.key)}
+      className={`min-w-0 min-h-0 px-3 rounded-3xl bg-raised active:bg-tile active:text-tile-ink text-white flex flex-col items-center justify-center gap-3 ${className}`}
+    >
+      <span className="flex">
+        {option.players.map((player, i) => (
+          <span key={player} className={`relative ${i > 0 ? '-ml-4' : ''}`}>
+            <PlayerAvatar
+              name={player}
+              avatarUrl={avatarOf(player)}
+              tone={players.indexOf(player)}
+              size={avatarSize}
+              className={isTeam ? 'ring-4 ring-raised' : ''}
+            />
+            {badge?.(player)}
+          </span>
+        ))}
+      </span>
+      <span className="max-w-full truncate text-xl font-semibold">{option.key}</span>
+    </button>
+  )
+
+  const grid = 'flex-1 min-h-0 grid gap-3 content-center'
   return (
-    <div className={`grid gap-2 ${singleColumn ? 'grid-cols-1' : 'grid-cols-2'}`}>
-      {options.map((option) => {
-        const isSelected = selected === option
-        const score = scores?.[option]
-        return (
-          <button
-            key={option}
-            type="button"
-            aria-pressed={isSelected}
-            onClick={() => onSelect(option)}
-            className={`min-h-11 px-3 py-1.5 rounded-xl border text-left flex items-center gap-2 transition-colors ${
-              isSelected
-                ? 'bg-green-500/15 border-green-500'
-                : 'bg-[#0f3460]/40 border-[#2d3748]'
-            }`}
-          >
-            {isSelected && <Check size={16} className="text-green-400 shrink-0" />}
-            <span className="flex-1 min-w-0 truncate text-white font-medium text-sm">{option}</span>
-            {score !== null && score !== undefined && <ScoreText score={score} />}
-          </button>
-        )
-      })}
-      {noWinner && (
+    <div className="flex-1 min-h-0 flex flex-col gap-4 pb-2">
+      <p className="text-white text-2xl wide:text-xl font-semibold text-center">{title}</p>
+      {paired ? (
+        <div className={`${grid} auto-rows-[minmax(0,17rem)] wide:grid-cols-2`}>
+          {[0, 2].map((first) => (
+            <div key={first} className="grid grid-cols-2 gap-2 p-2 rounded-[2rem] bg-page/60">
+              {options.slice(first, first + 2).map((option) => card(option))}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div
+          className={`${grid} auto-rows-[minmax(0,17rem)] ${
+            isTeam ? 'wide:grid-cols-2' : 'grid-cols-2 wide:grid-cols-none wide:grid-flow-col wide:auto-cols-fr'
+          }`}
+        >
+          {options.map((option, i) =>
+            card(option, options.length === 3 && i === 2 ? 'col-span-2 wide:col-span-1' : '')
+          )}
+        </div>
+      )}
+      {onNoWinner && (
         <button
           type="button"
-          aria-pressed={noWinner.selected}
-          onClick={noWinner.onSelect}
-          className={`${singleColumn ? '' : 'col-span-2'} min-h-10 rounded-xl border border-dashed text-sm font-medium transition-colors ${
-            noWinner.selected
-              ? 'bg-[#e94560]/15 border-[#e94560] text-white'
-              : 'border-[#4a5568] text-[#a0aec0]'
-          }`}
+          onClick={onNoWinner}
+          className="h-14 wide:h-11 shrink-0 rounded-2xl border border-dashed border-line-strong text-soft font-medium"
         >
           Kimse bitmedi
         </button>
@@ -153,94 +127,140 @@ export function WinnerPicker({
   )
 }
 
-export function ColorPicker({
-  color,
-  fakeOkey,
-  onColor,
-  onFakeOkey,
-  multipliers,
-  fakeMultiplier,
-}: {
-  color: Color | null
-  fakeOkey: boolean
-  onColor: (color: Color) => void
-  onFakeOkey: () => void
-  multipliers?: Record<Color, number>
-  fakeMultiplier?: number
-}) {
-  const cellClass = (active: boolean) =>
-    `h-[62px] rounded-xl border flex flex-col items-center justify-center gap-1 transition-colors ${
-      active ? 'border-[#e94560] bg-[#e94560]/15' : 'border-[#2d3748] bg-[#0f3460]/40'
-    }`
+const COLUMN_AVATAR: Record<number, number> = { 2: 104, 3: 84, 4: 66 }
 
-  return (
-    <div className="grid grid-cols-5 gap-1.5">
-      {COLORS.map((c) => {
-        const isActive = !fakeOkey && color === c
-        return (
-          <button
-            key={c}
-            type="button"
-            aria-pressed={isActive}
-            onClick={() => onColor(c)}
-            className={cellClass(isActive)}
-          >
-            <span className={`w-5 h-5 rounded-full ${COLOR_SWATCHES[c]}`} />
-            <span className="text-white text-[11px] font-medium leading-none">
-              {COLOR_LABELS[c]}
-              {multipliers && <span className="block text-center text-[#718096] mt-0.5">×{multipliers[c]}</span>}
-            </span>
-          </button>
-        )
-      })}
-      <button
-        type="button"
-        aria-pressed={fakeOkey}
-        onClick={onFakeOkey}
-        className={cellClass(fakeOkey)}
+// Elin ikinci adımı: her oyuncu yazbozdaki gibi kendi sütununda durur.
+// Eşlide sütunlar takım takım ayrılır ve yazboza geçecek toplam başlıkta görünür
+export function EntryColumns({
+  players,
+  teams,
+  winners,
+  scores,
+  badge,
+  renderFields,
+}: {
+  players: string[]
+  teams: string[][]
+  winners: string[]
+  scores: Record<string, number> | null
+  badge?: (player: string) => ReactNode
+  renderFields: (player: string) => ReactNode
+}) {
+  const { avatarOf } = useSavedPlayers({ refresh: false })
+  const wide = useLandscapeBoard()
+  const avatarSize = wide ? 56 : (COLUMN_AVATAR[players.length] ?? 66)
+
+  const column = (player: string) => {
+    const isWinner = winners.includes(player)
+    const score = scores?.[player]
+    const scoreText = score === undefined ? '–' : scoreCell(score).text
+    return (
+      <div
+        key={player}
+        data-winner={isWinner || undefined}
+        className={`group min-w-0 rounded-2xl px-1.5 pt-3 pb-1.5 flex flex-col items-center gap-1.5 ${
+          isWinner ? 'bg-tile text-tile-ink' : 'bg-raised text-white'
+        }`}
       >
-        <span className="text-base leading-5">🃏</span>
-        <span className="text-white text-[11px] font-medium leading-none">
-          Sahte
-          {fakeMultiplier !== undefined && <span className="block text-center text-[#718096] mt-0.5">×{fakeMultiplier}</span>}
+        <span className="relative">
+          <PlayerAvatar
+            name={player}
+            avatarUrl={avatarOf(player)}
+            tone={players.indexOf(player)}
+            size={avatarSize}
+          />
+          {badge?.(player)}
         </span>
-      </button>
+        <span className="max-w-full truncate font-medium leading-tight">{player}</span>
+        <span
+          className={`font-score font-bold tabular-nums leading-none h-9 flex items-center ${
+            scoreText.length > 4 ? 'text-2xl' : 'text-3xl'
+          } ${
+            score === undefined
+              ? 'text-line-strong'
+              : isWinner
+                ? score < 0 ? 'text-tile-minus' : 'text-tile-ink'
+                : scoreTone(score)
+          }`}
+        >
+          {scoreText}
+        </span>
+        {renderFields(player)}
+      </div>
+    )
+  }
+
+  if (teams.length === 0) {
+    return (
+      <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${players.length}, minmax(0, 1fr))` }}>
+        {players.map(column)}
+      </div>
+    )
+  }
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {teams.map((team) => (
+        <div key={team.join()} className="min-w-0 bg-page/60 rounded-3xl p-1.5">
+          <p className="flex items-baseline justify-center gap-2 h-9 text-soft text-sm">
+            Yazboza
+            <span className="font-score font-bold tabular-nums text-xl text-white">
+              {scores ? scoreCell(team.reduce((sum, player) => sum + (scores[player] ?? 0), 0)).text : '–'}
+            </span>
+          </p>
+          <div className="grid grid-cols-2 gap-1.5">{team.map(column)}</div>
+        </div>
+      ))}
     </div>
   )
 }
 
-export function ToggleChip({
-  label,
-  active,
-  onClick,
-  tone = 'accent',
-  size = 'md',
-}: {
-  label: string
-  active: boolean
-  onClick: () => void
-  tone?: 'accent' | 'orange' | 'purple' | 'amber'
-  size?: 'md' | 'sm'
-}) {
-  const activeClass = {
-    accent: 'bg-[#e94560]/15 border-[#e94560] text-white',
-    orange: 'bg-orange-500/20 border-orange-500 text-orange-300',
-    purple: 'bg-purple-500/20 border-purple-500 text-purple-300',
-    amber: 'bg-[#f5a623]/15 border-[#f5a623] text-[#f5a623]',
-  }[tone]
+export function ColumnNote({ children }: { children: ReactNode }) {
+  return (
+    <span className="flex-1 min-h-11 flex items-center text-center text-sm leading-tight text-soft group-data-winner:text-tile-ink">
+      {children}
+    </span>
+  )
+}
 
+export function FinishedNote() {
+  return (
+    <ColumnNote>
+      <span className="flex flex-col items-center gap-1.5 text-base font-semibold">
+        <Trophy size={30} strokeWidth={1.8} />
+        Bitti
+      </span>
+    </ColumnNote>
+  )
+}
+
+export function ColumnChip({
+  label,
+  active = false,
+  onClick,
+}: {
+  label: ReactNode
+  active?: boolean
+  onClick: () => void
+}) {
   return (
     <button
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`rounded-xl border font-medium transition-colors ${
-        size === 'sm' ? 'h-9 px-2 text-xs shrink-0' : 'flex-1 h-10 px-3 text-sm'
-      } ${active ? activeClass : 'bg-[#0f3460]/40 border-[#2d3748] text-[#a0aec0]'}`}
+      className={`w-full min-h-11 px-1 py-1 rounded-xl text-[13px] leading-tight font-medium ${
+        active
+          ? 'bg-tile text-tile-ink group-data-winner:bg-tile-ink group-data-winner:text-tile'
+          : 'bg-line text-white active:bg-line-strong group-data-winner:bg-tile-ink/10 group-data-winner:text-tile-ink'
+      }`}
     >
       {label}
     </button>
   )
+}
+
+// Biten başkası olsa da çifte giden oyuncunun elindeki puan ikiye katlanır
+export function GoingPairsChip({ active, onClick }: { active: boolean; onClick: () => void }) {
+  return <ColumnChip label="Çifte gidiyordu" active={active} onClick={onClick} />
 }
 
 export function PointsInput({
@@ -258,36 +278,90 @@ export function PointsInput({
     <input
       type="number"
       inputMode="numeric"
+      min={0}
       aria-label={label}
       placeholder={placeholder}
       value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className="w-[72px] h-10 shrink-0 bg-[#1a1a2e] border border-[#2d3748] rounded-lg px-2 text-right text-white text-base placeholder-[#4a5568] focus:outline-none focus:border-[#e94560]"
+      onChange={(e) => onChange(e.target.value.replace('-', '').slice(0, 4))}
+      className="w-full h-14 bg-page rounded-xl px-1 text-center text-white text-2xl font-score font-semibold placeholder:text-muted placeholder:text-base placeholder:font-sans placeholder:font-normal outline-none focus:ring-2 focus:ring-tile"
     />
   )
 }
 
-export function EntryRow({
-  name,
-  score,
-  children,
-  extra,
+export function ColorPicker({
+  color,
+  fakeOkey,
+  onColor,
+  onFakeOkey,
+  multipliers,
+  fakeMultiplier,
 }: {
-  name: ReactNode
-  score?: number | null
-  children?: ReactNode
-  extra?: ReactNode
+  color: Color | null
+  fakeOkey: boolean
+  onColor: (color: Color) => void
+  onFakeOkey: () => void
+  multipliers: Record<Color, number>
+  fakeMultiplier: number
 }) {
+  const options = [
+    ...COLORS.map((c) => ({
+      key: c,
+      label: COLOR_LABELS[c],
+      multiplier: multipliers[c],
+      active: !fakeOkey && color === c,
+      onClick: () => onColor(c),
+      face: <span className="w-5 h-5 rounded-full" style={{ backgroundColor: COLOR_HEX[c] }} />,
+    })),
+    {
+      key: 'fake',
+      label: 'Sahte',
+      multiplier: fakeMultiplier,
+      active: fakeOkey,
+      onClick: onFakeOkey,
+      face: <span className="text-accent text-2xl leading-none">★</span>,
+    },
+  ]
+
   return (
-    <div className="bg-[#0f3460]/40 border border-[#2d3748] rounded-xl px-3 py-1">
-      <div className="flex items-center gap-2 min-h-10">
-        <span className="flex-1 min-w-0 truncate text-white text-sm font-medium">{name}</span>
-        {children}
-        <span className="w-14 shrink-0 text-right text-sm">
-          <ScoreText score={score} />
-        </span>
-      </div>
-      {extra && <div className="flex flex-wrap gap-1.5 mt-1 mb-1">{extra}</div>}
+    <div className="grid grid-cols-5 gap-2">
+      {options.map((option) => (
+        <button
+          key={option.key}
+          type="button"
+          aria-pressed={option.active}
+          onClick={option.onClick}
+          className={`pt-3 pb-2 rounded-2xl flex flex-col items-center gap-2 ${
+            option.active ? 'bg-line ring-2 ring-tile' : 'bg-raised active:bg-line'
+          }`}
+        >
+          <span className="w-9 h-12 rounded-lg bg-tile shadow-[0_3px_0_var(--color-tile-edge)] flex items-center justify-center">
+            {option.face}
+          </span>
+          <span className="text-white text-sm leading-tight text-center">
+            {option.label}
+            <span className="block text-soft font-score font-semibold text-lg leading-tight">×{option.multiplier}</span>
+          </span>
+        </button>
+      ))}
     </div>
   )
+}
+
+export function ToggleChip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`flex-1 h-13 px-3 rounded-2xl font-medium ${
+        active ? 'bg-tile text-tile-ink' : 'bg-raised text-white active:bg-line'
+      }`}
+    >
+      {label}
+    </button>
+  )
+}
+
+export function parsePoints(value: string | undefined): number {
+  return parseInt(value || '0', 10) || 0
 }

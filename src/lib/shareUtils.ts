@@ -1,55 +1,27 @@
-import html2canvas from 'html2canvas'
+export type ShareOutcome = 'shared' | 'downloaded' | 'cancelled' | 'failed'
 
-export async function shareGameResult(
-  cardId: string,
-  winnerName: string
-): Promise<void> {
-  const card = document.getElementById(cardId)
-  if (!card) return
+const FILE_NAME = 'okeyif-sonuc.png'
 
-  try {
-    card.style.left = '0'
-    card.style.top = '0'
-    card.style.zIndex = '-1'
+// iPhone paylaşımı yalnızca dokunuşun hemen ardından açar: görsel önceden hazır gelmeli
+export async function shareImage(image: Blob, text: string): Promise<ShareOutcome> {
+  const file = new File([image], FILE_NAME, { type: 'image/png' })
 
-    const canvas = await html2canvas(card, {
-      backgroundColor: null,
-      scale: 2,
-    })
-
-    card.style.left = '-9999px'
-
-    await new Promise<void>((resolve) => {
-      canvas.toBlob(async (blob) => {
-        if (!blob) {
-          resolve()
-          return
-        }
-
-        const file = new File([blob], 'okey-sonuc.png', { type: 'image/png' })
-
-        if (navigator.share && navigator.canShare?.({ files: [file] })) {
-          try {
-            await navigator.share({
-              title: 'Okeyif Sonucu',
-              text: `${winnerName} kazandı! 🏆`,
-              files: [file],
-            })
-          } catch {
-            // kullanıcı iptal etti
-          }
-        } else {
-          const url = URL.createObjectURL(blob)
-          const a = document.createElement('a')
-          a.href = url
-          a.download = 'okey-sonuc.png'
-          a.click()
-          URL.revokeObjectURL(url)
-        }
-        resolve()
-      })
-    })
-  } catch (error) {
-    console.error('Paylaşım hatası:', error)
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], text })
+      return 'shared'
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return 'cancelled'
+      console.error('Paylaşım hatası:', error)
+      return 'failed'
+    }
   }
+
+  const url = URL.createObjectURL(image)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = FILE_NAME
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  return 'downloaded'
 }

@@ -1,10 +1,14 @@
 import { createFileRoute, useNavigate, redirect } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
-import { motion } from 'framer-motion'
+import { AnimatePresence } from 'framer-motion'
+import { Check, Pencil, X } from 'lucide-react'
 import { uploadAvatar, getSessionUser, getLocalSession } from '@/lib/supabase'
 import { checkUsernameAvailable, upsertProfile } from '@/lib/socialSupabase'
+import { AvatarSheet } from '@/components/AvatarPicker'
 import { PlayerAvatar } from '@/components/PlayerAvatar'
-import { ArrowRight, Check, X, Camera } from 'lucide-react'
+import { SaveButton } from '@/components/ui/SaveButton'
+import { TextField } from '@/components/ui/TextField'
+import { AVATAR_URLS } from '@/lib/avatars'
 
 export const Route = createFileRoute('/onboarding')({
   beforeLoad: async () => {
@@ -16,16 +20,29 @@ export const Route = createFileRoute('/onboarding')({
 
 const USERNAME_RE = /^[a-z0-9_]{3,20}$/
 
+type UsernameStatus = 'idle' | 'checking' | 'ok' | 'taken' | 'invalid'
+
+const USERNAME_HINT: Record<UsernameStatus, { text: string; tone: string }> = {
+  idle: { text: 'Arkadaşların seni bununla bulur, sonradan değişmez.', tone: 'text-muted' },
+  checking: { text: 'Bakılıyor...', tone: 'text-muted' },
+  ok: { text: 'Bu ad senin olabilir', tone: 'text-minus' },
+  taken: { text: 'Bu ad alınmış, başka bir tane dene', tone: 'text-danger' },
+  invalid: { text: 'En az 3 karakter: küçük harf, rakam ya da _', tone: 'text-gold' },
+}
+
 function OnboardingPage() {
   const navigate = useNavigate()
-  const fileRef = useRef<HTMLInputElement>(null)
 
   const [userId, setUserId] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [username, setUsername] = useState('')
-  const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'ok' | 'taken' | 'invalid'>('idle')
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
-  const [avatarPreview, setAvatarPreview] = useState<string | null>(null)
+  const [usernameStatus, setUsernameStatus] = useState<UsernameStatus>('idle')
+  // Kimse boş simgeyle başlamasın diye hazır bir görünüm seçili gelir
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(
+    () => AVATAR_URLS[Math.floor(Math.random() * AVATAR_URLS.length)]
+  )
+  const [photo, setPhoto] = useState<File | null>(null)
+  const [pickingAvatar, setPickingAvatar] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -36,164 +53,113 @@ function OnboardingPage() {
     })
   }, [])
 
-  const onUsernameChange = (val: string) => {
-    const lower = val.toLowerCase().replace(/[^a-z0-9_]/g, '')
-    setUsername(lower)
-    if (!lower) { setUsernameStatus('idle'); return }
-    if (!USERNAME_RE.test(lower)) { setUsernameStatus('invalid'); return }
-    setUsernameStatus('checking')
+  const onUsernameChange = (value: string) => {
+    const next = value.toLowerCase().replace(/[^a-z0-9_]/g, '')
+    setUsername(next)
+    // Önceki yazının geç gelen yanıtı yenisinin üstüne yazmasın
     if (debounceRef.current) clearTimeout(debounceRef.current)
+    if (!next) { setUsernameStatus('idle'); return }
+    if (!USERNAME_RE.test(next)) { setUsernameStatus('invalid'); return }
+    setUsernameStatus('checking')
     debounceRef.current = setTimeout(async () => {
-      const available = await checkUsernameAvailable(lower)
+      const available = await checkUsernameAvailable(next)
       setUsernameStatus(available ? 'ok' : 'taken')
     }, 500)
   }
 
-  const handleAvatarSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file || !userId) return
-    setAvatarPreview(URL.createObjectURL(file))
-    try {
-      const url = await uploadAvatar(file, userId)
-      setAvatarUrl(url)
-    } catch {
-      setAvatarPreview(null)
-    }
-  }
-
   const handleSubmit = async () => {
-    if (!displayName.trim()) { setError('Adın zorunlu'); return }
-    if (!USERNAME_RE.test(username)) { setError('Geçerli bir kullanıcı adı gir'); return }
-    if (usernameStatus !== 'ok') { setError('Kullanıcı adı kullanılabilir değil'); return }
     setSaving(true)
     setError('')
     try {
-      const { error } = await upsertProfile(userId, {
+      const { error: saveError } = await upsertProfile(userId, {
         username,
         display_name: displayName.trim(),
-        avatar_url: avatarUrl ?? undefined,
+        avatar_url: photo ? await uploadAvatar(photo, userId) : avatarUrl,
       })
-      if (error) throw error
+      if (saveError) throw saveError
       navigate({ to: '/home' })
     } catch (err: unknown) {
       console.error('Onboarding kayıt hatası:', err)
-      setError(err instanceof Error ? err.message : 'Kayıt başarısız')
+      setError(navigator.onLine ? 'Kaydedilemedi, tekrar dene' : 'Kaydetmek için internet gerekiyor')
     } finally {
       setSaving(false)
     }
   }
 
-  const UsernameIcon = () => {
-    if (usernameStatus === 'checking') return <div className="w-4 h-4 border-2 border-[#a0aec0] border-t-transparent rounded-full animate-spin" />
-    if (usernameStatus === 'ok') return <Check size={16} className="text-green-400" />
-    if (usernameStatus === 'taken') return <X size={16} className="text-red-400" />
-    if (usernameStatus === 'invalid') return <X size={16} className="text-orange-400" />
-    return null
-  }
-
-  const statusText = {
-    ok: 'Kullanılabilir ✓',
-    taken: 'Bu kullanıcı adı alınmış',
-    invalid: '3-20 karakter, sadece harf/rakam/_',
-  } as const
+  const hint = USERNAME_HINT[usernameStatus]
+  const missing = !displayName.trim() ? 'Adını yaz' : usernameStatus !== 'ok' ? 'Kullanıcı adı seç' : null
 
   return (
-    <div className="min-h-dvh bg-[#1a1a2e] flex flex-col items-center justify-center px-4 py-8">
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-sm"
-      >
-        <div className="text-center mb-8">
-          <div className="text-5xl mb-3">🎉</div>
-          <h1 className="text-2xl font-bold text-white">Hoş Geldin!</h1>
-          <p className="text-[#a0aec0] text-sm mt-1">Profilini tamamla</p>
-        </div>
-
-        <div className="bg-[#16213e] rounded-2xl p-6 border border-[#2d3748] flex flex-col gap-5">
-          {/* Avatar */}
-          <div className="flex justify-center">
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              className="relative"
-            >
-              <PlayerAvatar
-                name={displayName || 'U'}
-                avatarUrl={avatarPreview}
-                size={80}
-              />
-              <div className="absolute bottom-0 right-0 bg-[#e94560] rounded-full p-1.5 border-2 border-[#16213e]">
-                <Camera size={12} className="text-white" />
-              </div>
-            </button>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={handleAvatarSelect}
-            />
-          </div>
-
-          {/* Display name */}
-          <div>
-            <label className="text-[#a0aec0] text-xs font-semibold uppercase tracking-wider mb-2 block">
-              Adın
-            </label>
-            <input
-              type="text"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Ali Yılmaz"
-              maxLength={40}
-              className="w-full bg-[#0f3460]/50 border border-[#2d3748] rounded-xl py-3 px-4 text-white placeholder-[#718096] focus:outline-none focus:border-[#e94560] text-sm"
-            />
-          </div>
-
-          {/* Username */}
-          <div>
-            <label className="text-[#a0aec0] text-xs font-semibold uppercase tracking-wider mb-2 block">
-              Kullanıcı Adı{' '}
-              <span className="text-[#718096] font-normal normal-case">(değiştirilemez)</span>
-            </label>
-            <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#718096] text-sm">@</span>
-              <input
-                type="text"
-                value={username}
-                onChange={(e) => onUsernameChange(e.target.value)}
-                placeholder="aliyilmaz"
-                maxLength={20}
-                className="w-full bg-[#0f3460]/50 border border-[#2d3748] rounded-xl py-3 pl-8 pr-10 text-white placeholder-[#718096] focus:outline-none focus:border-[#e94560] text-sm"
-              />
-              <div className="absolute right-3 top-1/2 -translate-y-1/2">
-                <UsernameIcon />
-              </div>
-            </div>
-            {usernameStatus !== 'idle' && usernameStatus !== 'checking' && (
-              <p className={`text-xs mt-1 ${usernameStatus === 'ok' ? 'text-green-400' : 'text-red-400'}`}>
-                {statusText[usernameStatus as keyof typeof statusText]}
-              </p>
-            )}
-          </div>
-
-          {error && <p className="text-red-400 text-sm">{error}</p>}
-
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={saving || usernameStatus !== 'ok' || !displayName.trim()}
-            className="w-full bg-[#e94560] disabled:opacity-50 text-white font-bold py-3.5 rounded-xl flex items-center justify-center gap-2"
-          >
-            {saving ? (
-              <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-            ) : (
-              <>Devam Et <ArrowRight size={16} /></>
-            )}
+    <div className="min-h-dvh bg-page flex flex-col">
+      <div className="flex-1 w-full max-w-lg mx-auto px-5 pt-[calc(env(safe-area-inset-top)+2.5rem)] flex flex-col gap-6">
+        <div className="flex flex-col items-center text-center">
+          <button type="button" aria-label="Görünümünü değiştir" onClick={() => setPickingAvatar(true)} className="relative">
+            <PlayerAvatar name={displayName} avatarUrl={avatarUrl} size={136} />
+            <span className="absolute bottom-0 right-0 w-11 h-11 rounded-full bg-tile text-tile-ink ring-4 ring-page flex items-center justify-center">
+              <Pencil size={18} />
+            </span>
           </button>
+          <h1 className="text-white text-3xl font-semibold mt-5">Masaya hoş geldin</h1>
+          <p className="text-soft mt-1">Görünümünü ve adını seç, oynamaya başla.</p>
         </div>
-      </motion.div>
+
+        <TextField
+          label="Adın"
+          value={displayName}
+          onChange={(e) => setDisplayName(e.target.value)}
+          placeholder="Yazbozda görünen ad"
+          autoComplete="name"
+          maxLength={40}
+        />
+        <TextField
+          label="Kullanıcı adın"
+          value={username}
+          onChange={(e) => onUsernameChange(e.target.value)}
+          placeholder="ornek_ad"
+          autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          maxLength={20}
+          leading="@"
+          trailing={<UsernameIcon status={usernameStatus} />}
+          hint={<span className={hint.tone}>{hint.text}</span>}
+        />
+      </div>
+
+      <div className="w-full max-w-lg mx-auto px-5 pt-6 pb-safe">
+        {error && <p className="text-danger text-center mb-3">{error}</p>}
+        <SaveButton saving={saving} missing={missing} onClick={() => void handleSubmit()} />
+      </div>
+
+      <AnimatePresence>
+        {pickingAvatar && (
+          <AvatarSheet
+            name={displayName}
+            value={avatarUrl}
+            onPick={(url) => {
+              setPhoto(null)
+              setAvatarUrl(url)
+              setPickingAvatar(false)
+            }}
+            onPhoto={(file) => {
+              setPhoto(file)
+              setAvatarUrl(URL.createObjectURL(file))
+              setPickingAvatar(false)
+            }}
+            onClose={() => setPickingAvatar(false)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   )
+}
+
+function UsernameIcon({ status }: { status: UsernameStatus }) {
+  if (status === 'checking') {
+    return <span className="w-5 h-5 border-2 border-soft border-t-transparent rounded-full animate-spin shrink-0" />
+  }
+  if (status === 'ok') return <Check size={22} className="text-minus shrink-0" />
+  if (status === 'taken') return <X size={22} className="text-danger shrink-0" />
+  return null
 }

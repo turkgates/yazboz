@@ -5,6 +5,7 @@ import { ensureSelfInPlayers, checkPendingMergeRequest } from '@/lib/socialSupab
 import type { User } from '@supabase/supabase-js'
 import { BottomNavBar } from '@/components/layout/BottomNavBar'
 import { SyncBanner } from '@/components/layout/SyncBanner'
+import { Toaster } from '@/components/layout/Toaster'
 import { PendingMergeModal, MergeRequestModal } from '@/components/MergeRequestModal'
 import { MERGE_OPEN_EVENT } from '@/lib/notificationUtils'
 
@@ -26,11 +27,13 @@ function RootLayout() {
   const isResetPassword = pathname === '/reset-password'
   const hideBottomNav =
     pathname.startsWith('/game/') ||
+    pathname.startsWith('/game-over/') ||
     pathname.startsWith('/live/') ||
     pathname === '/auth' ||
     pathname === '/' ||
     pathname === '/onboarding' ||
     pathname === '/new-game' ||
+    pathname === '/tracker' ||
     pathname.startsWith('/merge-request/') ||
     isResetPassword
 
@@ -84,10 +87,10 @@ function RootLayout() {
 
   if (loading) {
     return (
-      <div className="min-h-dvh bg-[#1a1a2e] flex items-center justify-center">
+      <div className="min-h-dvh bg-page flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
-          <div className="w-12 h-12 rounded-full border-4 border-[#e94560] border-t-transparent animate-spin" />
-          <p className="text-[#a0aec0] text-sm">Yükleniyor...</p>
+          <div className="w-12 h-12 rounded-full border-4 border-accent border-t-transparent animate-spin" />
+          <p className="text-soft text-sm">Yükleniyor...</p>
         </div>
       </div>
     )
@@ -96,6 +99,7 @@ function RootLayout() {
   return (
     <>
       <SyncBanner />
+      <Toaster />
       <Outlet />
       {!hideBottomNav && <BottomNavBar />}
       {mergeUserId && !isResetPassword && (

@@ -202,13 +202,6 @@ export interface SavedPlayer {
   created_at: string
 }
 
-export interface GameSummary {
-  game: Game
-  rounds: Round[]
-  totals: Record<string, number>
-  winner: string | null
-}
-
 export const COLOR_LABELS: Record<Color, string> = {
   black: 'Siyah',
   red: 'Kırmızı',
@@ -217,8 +210,8 @@ export const COLOR_LABELS: Record<Color, string> = {
 }
 
 export const COLOR_HEX: Record<Color, string> = {
-  black: '#374151',
-  red: '#e74c3c',
-  yellow: '#f39c12',
-  green: '#27ae60',
+  black: '#0d0d14',
+  red: '#e5484d',
+  yellow: '#f2c230',
+  green: '#2fa866',
 }

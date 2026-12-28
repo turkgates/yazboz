@@ -17,20 +17,20 @@ export const GAME_RULES: Record<GameRulesKey, GameRules> = {
     description: 'Elindeki ceza taşlarına göre çarpan uygulanır.',
     sections: [
       {
-        title: '🎯 Amaç',
+        title: 'Amaç',
         content: 'Elindeki taşları bitirerek en az ceza almak.',
       },
       {
-        title: '🎨 Renk Çarpanları',
+        title: 'Renk çarpanları',
         content: [
-          '⬛ Siyah → ×5',
-          '🔴 Kırmızı → ×4',
-          '🟡 Sarı → ×3',
-          '🟢 Yeşil → ×2',
+          'Siyah → ×5',
+          'Kırmızı → ×4',
+          'Sarı → ×3',
+          'Yeşil → ×2',
         ],
       },
       {
-        title: '✅ Biten Oyuncu',
+        title: 'Biten oyuncu',
         content: [
           'Normal bitti → Renk bonusu düşer (Siyah -50)',
           'Okey attı → 10 katı düşer (Siyah -500)',
@@ -39,16 +39,17 @@ export const GAME_RULES: Record<GameRulesKey, GameRules> = {
         ],
       },
       {
-        title: '❌ Bitmeyen Oyuncu',
+        title: 'Bitmeyen oyuncu',
         content: [
           'Elindeki puan × renk çarpanı',
           'Okey atıldıysa × 2 katı',
           'Çiftten bittiyse × 2 katı',
           'İkisi birden → × 4 katı',
+          'Çifte gidiyordu ama bitemedi → elindeki puan önce × 2, sonra çarpanlar',
         ],
       },
       {
-        title: '🔥 Okeyi Yakma',
+        title: 'Okeyi yakma',
         content: [
           'Okeye dönerken başkası normal bitti → Siyah +500',
           'Okeye dönerken başkası okey attı → Siyah +1000',
@@ -56,7 +57,7 @@ export const GAME_RULES: Record<GameRulesKey, GameRules> = {
         ],
       },
       {
-        title: '🃏 Sahte Okey',
+        title: 'Sahte Okey',
         content: [
           'Renk çarpanından bağımsız, sabit ×10',
           'Normal sahte okey → Biten -100, Rakip ×10',
@@ -65,7 +66,11 @@ export const GAME_RULES: Record<GameRulesKey, GameRules> = {
         ],
       },
       {
-        title: '🏆 Oyun Sonu',
+        title: 'Eşli oyun',
+        content: 'Her oyuncunun cezası ayrı yazılır, eşlerin toplamı yazboza geçer. Biten oyuncunun eşi de elindekini yazar.',
+      },
+      {
+        title: 'Oyun sonu',
         content: '11 el (ayarlanabilir) sonunda en az ceza alan kazanır.',
       },
     ],
@@ -76,11 +81,11 @@ export const GAME_RULES: Record<GameRulesKey, GameRules> = {
     description: 'Belirli sayıdan başlanır, sıfıra ilk düşen kazanır.',
     sections: [
       {
-        title: '🎯 Amaç',
+        title: 'Amaç',
         content: 'Başlangıç sayısını (21) sıfıra indirmek. İlk sıfıra düşen kazanır.',
       },
       {
-        title: '✅ Puan Düşme',
+        title: 'Puan düşme',
         content: [
           'Normal bitti → -2',
           'Okey attı → -4',
@@ -89,7 +94,7 @@ export const GAME_RULES: Record<GameRulesKey, GameRules> = {
         ],
       },
       {
-        title: '⭐ Gösterge',
+        title: 'Gösterge',
         content: [
           'Elinde gösterge taşı varsa gösterge butonuna bas',
           'Anında 1 sayı düşer',
@@ -98,11 +103,11 @@ export const GAME_RULES: Record<GameRulesKey, GameRules> = {
         ],
       },
       {
-        title: '⚠️ Önemli Kural',
+        title: 'Önemli kural',
         content: 'Sayısı 0 veya altına düşen oyuncu kazanır. Diğerleri mevcut sayılarına göre sıralanır.',
       },
       {
-        title: '🏆 Oyun Sonu',
+        title: 'Oyun sonu',
         content: 'Bir oyuncunun sayısı 0\'a düşünce oyun biter. Manuel "Oyunu Bitir" butonu ile de sonlandırılabilir.',
       },
     ],
@@ -110,45 +115,67 @@ export const GAME_RULES: Record<GameRulesKey, GameRules> = {
 
   yuzbir_okey: {
     title: '101 Okey',
-    description: 'En az puan toplayan kazanır. Açılış için 101 puan gerekli.',
+    description: 'Her el ceza yazılır. Eller bitince toplamı en düşük olan kazanır.',
     sections: [
       {
-        title: '🎯 Amaç',
-        content: 'Belirlenen el sonunda en az puana sahip olmak. Negatif puan mümkün.',
-      },
-      {
-        title: '🔓 Açılış Kuralı',
-        content: 'Yere taş bırakmak için önce en az 101 puanlık per açılması gerekir.',
-      },
-      {
-        title: '✅ Biten Oyuncu',
+        title: 'El açma',
         content: [
-          'Normal bitiş → -101',
-          'Elden bitiş → -202',
-          'Okey ile bitiş → -202',
-          'Elden + Okey → -303',
+          'Yere inmek için perlerin toplamı en az 101 olmalı',
+          'Ya da en az 5 çiftle açılır',
+          'Çift açan oyuncu artık per açamaz',
+          'Dört oyuncu da çift açarsa el iptal olur, yeniden dağıtılır',
         ],
       },
       {
-        title: '❌ Bitmeyen Oyuncu',
+        title: 'Biten oyuncu',
         content: [
-          'Açmadıysa → +202 sabit ceza',
-          'Açtıysa → elindeki taşların toplamı',
-          'Yanlış açma → +101 ekstra ceza',
-          'Okey elde kaldı → +101 ekstra ceza',
+          'Normal bitti → -101',
+          'Okey atarak bitti → -202',
+          'Çiftten bitti → -202',
+          'Elden bitti (hiç açmadan, tek seferde) → -202',
+          'Çiftten ya da elden, üstüne okey atarak → -404',
         ],
       },
       {
-        title: '🔄 Katlamalı Kural',
+        title: 'Bitemeyen oyuncu',
         content: [
-          'Opsiyonel, oyun başında açılır/kapatılır',
-          'İlk açan 110 puanla açtıysa',
-          'Sonraki oyuncu en az 111 puanla açmak zorunda',
+          'Hiç açmadı → +202',
+          'Açtı → elinde kalan taşların toplamı',
+          'Çift açtı → elinde kalanların 2 katı',
+          'Biri okey atarak, çiftten ya da elden bittiyse bu cezalar × 2',
+          'İkisi birden olduysa × 4 (hiç açmayan +808)',
+          'Elinde okey kaldı → okey başına +101 (katlanmaz)',
         ],
       },
       {
-        title: '🏆 Oyun Sonu',
-        content: 'Belirlenen el sayısı (11) sonunda en düşük puan kazanır.',
+        title: 'El içinde yazılan 101',
+        content: [
+          'Yanlış açma',
+          'İşlek taş atma (yerdeki bir pere işlenebilen taş)',
+          'Bitirmeden okey atma',
+          'Yandan taş alıp açamama',
+          'Bu cezalar katlanmaz, biten oyuncuda da kalır',
+        ],
+      },
+      {
+        title: 'Eşli oyun',
+        content: [
+          'Herkesin cezası ayrı hesaplanır, eşlerin toplamı yazboza yazılır',
+          'Eşin biterse elindeki ceza silinir; el içinde aldığın 101 cezaları kalır',
+        ],
+      },
+      {
+        title: 'Katlamalı',
+        content: [
+          'Aynı elde sonra açan, öncekinden en az 1 fazlasıyla açar',
+          'Örnek: ilk açan 110 ile açtıysa sonraki en az 111 ile açar',
+          'Çift açmada bir önceki açandan 1 çift fazla gerekir',
+          'Her yeni elde baraj 101 puana ve 5 çifte döner',
+        ],
+      },
+      {
+        title: 'Kimse bitmezse',
+        content: 'Taşlar bittiyse açanlar elindekini, açmayanlar 202 yazar.',
       },
     ],
   },
@@ -158,7 +185,7 @@ export const GAME_RULES: Record<GameRulesKey, GameRules> = {
     description: '11 elde en az 1 banko zorunlu. Bankocu biter ise çarpanlar 2 katına çıkar.',
     sections: [
       {
-        title: '💥 Banko Nedir?',
+        title: 'Banko nedir?',
         content: [
           'Taşlar dağıtılmadan önce banko denir',
           'Her oyuncu 11 elde en az 1 kez banko demek zorunda',
@@ -167,7 +194,7 @@ export const GAME_RULES: Record<GameRulesKey, GameRules> = {
         ],
       },
       {
-        title: '✅ Bankocu Biter',
+        title: 'Bankocu biter',
         content: [
           'Normal: -100 (2 katı düşer)',
           'Okey/Çiftten: -200',
@@ -176,23 +203,28 @@ export const GAME_RULES: Record<GameRulesKey, GameRules> = {
         ],
       },
       {
-        title: '❌ Bankocu Bitemez',
+        title: 'Bankocu bitemez',
         content: [
           'Rakiplere kıyasla 2 katı ceza alır',
           'Siyah normal el: puan × 10',
         ],
       },
       {
-        title: '🃏 Sahte Okey',
+        title: 'Çifte giden rakip',
+        content: 'Çifte gidiyordu ama bitemediyse elindeki puan önce × 2, sonra çarpanlar uygulanır.',
+      },
+      {
+        title: 'Sahte Okey',
         content: [
           'Sahte okey açan: +100 sabit ceza',
           'Sahte okey açan biter: 0 puan',
           'Sahte okey açan okey atar: -100',
+          'Sahte okeyle biten: -100, okey atarsa -200',
           'Sahte okey renk çarpanından bağımsız ×10',
         ],
       },
       {
-        title: '🔥 Okeyi Yakma',
+        title: 'Okeyi yakma',
         content: [
           'Normal biter: +100',
           'Okey atar: +200',

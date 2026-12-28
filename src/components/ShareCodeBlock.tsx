@@ -39,30 +39,38 @@ export function ShareCodeBlock({
 
   return (
     <>
-      <div className="flex justify-center">
-        <div className="bg-white rounded-2xl p-3">
-          <QRCodeSVG value={link} size={160} />
-        </div>
-      </div>
-      <p className="text-[#a0aec0] text-sm text-center">{note}</p>
-      <div className="bg-[#0f3460]/40 border border-[#2d3748] rounded-xl px-4 py-3 flex items-center justify-between gap-3">
-        <span className="text-white font-mono text-2xl font-bold tracking-widest">{code}</span>
-        <button
-          type="button"
-          onClick={() => copy(code, 'code')}
-          className="flex items-center gap-1.5 shrink-0 bg-[#0f3460] text-[#a0aec0] text-xs font-semibold px-3 h-9 rounded-lg"
-        >
-          {copied === 'code' ? <Check size={14} className="text-green-400" /> : <Copy size={14} />}
-          {copied === 'code' ? 'Kopyalandı' : 'Kopyala'}
-        </button>
+      <p className="text-soft">{note}</p>
+      <div className="self-center bg-tile rounded-3xl p-4">
+        <QRCodeSVG value={link} size={196} bgColor="transparent" />
       </div>
       <button
         type="button"
-        onClick={share}
-        className="w-full h-12 bg-[#e94560] text-white font-bold rounded-xl flex items-center justify-center gap-2"
+        onClick={() => copy(code, 'code')}
+        aria-label={`Kodu kopyala: ${code}`}
+        className="flex flex-col items-center gap-3"
       >
-        {copied === 'link' ? <Check size={18} /> : <Share2 size={18} />}
-        {copied === 'link' ? 'Bağlantı kopyalandı' : 'Bağlantıyı Paylaş'}
+        <span className="flex gap-1.5" aria-hidden>
+          {[...code].map((char, i) => (
+            <span
+              key={i}
+              className="w-11 h-14 rounded-lg bg-tile text-tile-ink shadow-[0_3px_0_var(--color-tile-edge)] font-score font-bold text-3xl flex items-center justify-center"
+            >
+              {char}
+            </span>
+          ))}
+        </span>
+        <span className={`h-8 flex items-center gap-1.5 font-medium ${copied === 'code' ? 'text-minus' : 'text-soft'}`}>
+          {copied === 'code' ? <Check size={18} /> : <Copy size={18} />}
+          {copied === 'code' ? 'Kopyalandı' : 'Kodu kopyala'}
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={share}
+        className="w-full h-14 bg-accent active:bg-accent-hover text-white text-lg font-semibold rounded-2xl flex items-center justify-center gap-2"
+      >
+        {copied === 'link' ? <Check size={20} /> : <Share2 size={20} />}
+        {copied === 'link' ? 'Bağlantı kopyalandı' : 'Bağlantıyı paylaş'}
       </button>
     </>
   )
