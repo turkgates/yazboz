@@ -1,6 +1,7 @@
 import { createClient, type User } from '@supabase/supabase-js'
 import type { Game, Round, Profile, SavedPlayer } from '@/types'
 import { shrinkPhoto } from '@/lib/avatars'
+import { useFriendAvatarsStore } from '@/stores/friendAvatarsStore'
 import { usePlayersStore } from '@/stores/playersStore'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
@@ -64,6 +65,7 @@ export async function signOut() {
   // Önbellekteki yanıtlar başka hesaba açılmasın
   if ('caches' in window) await caches.delete('supabase-cache').catch(() => false)
   usePlayersStore.getState().setPlayers([])
+  useFriendAvatarsStore.getState().setAvatars({})
   return result
 }
 

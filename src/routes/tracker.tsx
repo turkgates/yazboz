@@ -127,7 +127,7 @@ function TrackerPage() {
         </button>
       </PageHeader>
 
-      <div className="flex-1 px-4 pb-10 wide:pb-3 max-w-lg wide:max-w-none mx-auto w-full flex flex-col gap-5 wide:gap-2.5">
+      <div className="flex-1 px-4 pb-10 wide:pb-3 max-w-lg wide:max-w-none mx-auto w-full flex flex-col gap-5 wide:gap-2.5 wide:px-safe">
         <p className="text-soft">
           Çıkan taşa dokun, ikinci dokunuş eşini de düşer. Kalan:{' '}
           <span className="text-white font-semibold">{TOTAL_TILES - seen}</span>

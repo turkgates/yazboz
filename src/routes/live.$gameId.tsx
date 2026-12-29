@@ -9,13 +9,24 @@ import { useLiveGame } from '@/hooks/useLiveGame'
 import { KnownFaces, useSavedPlayers } from '@/hooks/useSavedPlayers'
 import { PlayerAvatar } from '@/components/PlayerAvatar'
 import { getGroupGameWinners } from '@/lib/groupStatsUtils'
-import { getEntities, getGameBadgeLabel, getGameRanking, getTeams, isEsliGame, isSayiliGame } from '@/lib/gameTypes'
+import {
+  getEntities,
+  getGameBadgeLabel,
+  getGameRanking,
+  getPlannedRounds,
+  getProgressLabel,
+  getTarget,
+  getTeams,
+  isEsliGame,
+  isHighWins,
+  isSayiliGame,
+} from '@/lib/gameTypes'
+import { getRoundLabel, getScoreMark } from '@/lib/roundDetails'
 import { getPlayerEntity, getRoundEntityScore } from '@/lib/statsUtils'
 import { GameHeader } from '@/components/game/GameHeader'
 import { PortraitBoard } from '@/components/game/PortraitBoard'
 import { LandscapeBoard } from '@/components/game/LandscapeBoard'
 import { getLeaders, scoreCell, totalCell } from '@/lib/boardCells'
-import { useEdgeToEdge } from '@/hooks/useEdgeToEdge'
 import { useLandscapeBoard } from '@/hooks/useLandscapeBoard'
 import { GameResultModal } from '@/components/GameResultModal'
 import { ConfirmDialog, Sheet } from '@/components/ui/Sheet'
@@ -45,7 +56,6 @@ function LiveGamePage() {
   const [error, setError] = useState('')
   const [showResult, setShowResult] = useState(false)
   const landscape = useLandscapeBoard()
-  useEdgeToEdge()
 
   const ownerId = game?.user_id
   useEffect(() => {
@@ -94,8 +104,8 @@ function LiveGamePage() {
   const knownFaces = [
     ...participants
       .filter((p) => p.player_name)
-      .map((p) => ({ name: p.player_name!, avatarUrl: p.profile?.avatar_url ?? null })),
-    ...(owner?.display_name ? [{ name: owner.display_name, avatarUrl: owner.avatar_url }] : []),
+      .map((p) => ({ name: p.player_name!, avatarUrl: p.profile?.avatar_url ?? null, userId: p.user_id })),
+    ...(owner?.display_name ? [{ name: owner.display_name, avatarUrl: owner.avatar_url, userId: ownerId }] : []),
   ]
 
   const takenBy = (name: string) =>
@@ -133,11 +143,9 @@ function LiveGamePage() {
     setChangingSeat(true)
   }
 
-  const progress = isFinished
-    ? 'Oyun bitti'
-    : isSayili
-      ? `El ${played + 1}`
-      : `El ${Math.min(played + 1, game.total_rounds)} / ${game.total_rounds}`
+  const progress = isFinished ? 'Oyun bitti' : getProgressLabel(game, played)
+  const highWins = isHighWins(game)
+  const target = getTarget(game)
   const columns = entities.map((key, i) => ({
     key,
     players: teams[i] ?? [key],
@@ -152,13 +160,15 @@ function LiveGamePage() {
       id: round.id,
       label: round.is_indicator_only
         ? '★'
-        : rounds.filter((r) => !r.is_indicator_only && r.round_number <= round.round_number).length,
-      cells: entities.map((entity) => scoreCell(getRoundEntityScore(game, round, entity))),
+        : getRoundLabel(round.details) ?? rounds.filter((r) => !r.is_indicator_only && r.round_number <= round.round_number).length,
+      cells: entities.map((entity) => 
+        scoreCell(getRoundEntityScore(game, round, entity), getScoreMark(round.details, entity), highWins)
+      ),
     })),
     totals: totals.map((total) =>
-      isSayili ? { text: String(total), tone: total <= 0 ? 'text-minus' : 'text-white' } : totalCell(total)
+      isSayili ? { text: String(total), tone: total <= 0 ? 'text-minus' : 'text-white' } : totalCell(total, highWins)
     ),
-    leaders: rounds.length > 0 ? getLeaders(totals) : entities.map(() => false),
+    leaders: rounds.length > 0 ? getLeaders(totals, highWins) : entities.map(() => false),
     canHideTotals: false,
   }
 
@@ -168,7 +178,7 @@ function LiveGamePage() {
         <LandscapeBoard {...board} progress={isFinished ? 'Bitti' : progress.replace(' / ', '/')} />
       ) : (
         <div className="sheet-screen max-w-lg mx-auto w-full flex flex-col">
-          <GameHeader game={game} title={`${ownerName} masası`} subtitle={`${progress}, ${getGameBadgeLabel(game)}`}>
+          <GameHeader game={game} title={`${ownerName} masası`} subtitle={[progress, getGameBadgeLabel(game), target && `hedef ${target}`].filter(Boolean).join(', ')}>
             {!isFinished && (
               <span className={`flex items-center gap-1.5 text-sm font-medium px-2 ${connected ? 'text-minus' : 'text-muted'}`}>
                 <span className={`w-2 h-2 rounded-full bg-current ${connected ? 'animate-pulse' : ''}`} />
@@ -187,7 +197,7 @@ function LiveGamePage() {
             )}
           </GameHeader>
 
-          <PortraitBoard {...board} plannedRounds={isSayili ? undefined : game.total_rounds} />
+          <PortraitBoard {...board} plannedRounds={getPlannedRounds(game)} />
 
           <div className="shrink-0 px-4 pt-3 pb-safe bg-surface">
             {error && !showSeatPicker && <p className="text-danger text-sm text-center mb-2">{error}</p>}
@@ -252,6 +262,7 @@ function LiveGamePage() {
                   >
                     <PlayerAvatar
                       name={name}
+                      userId={knownFaces.find((face) => face.name === name)?.userId}
                       avatarUrl={knownFaces.find((face) => face.name === name)?.avatarUrl ?? avatarOf(name)}
                       tone={i}
                       size={84}

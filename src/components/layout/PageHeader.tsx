@@ -12,7 +12,7 @@ interface PageHeaderProps {
 
 export function PageHeader({ title, back = true, wide = false, children }: PageHeaderProps) {
   return (
-    <header className={`pt-safe-top shrink-0 ${back ? 'px-2' : 'px-4'}`}>
+    <header className={`pt-safe-top shrink-0 ${back ? 'px-2' : 'px-4'} ${wide ? 'wide:px-safe' : ''}`}>
       <div className={`flex items-center gap-1 h-16 max-w-lg mx-auto ${wide ? 'wide:max-w-none wide:h-13' : ''}`}>
         {back && <BackButton className="w-11 h-11 justify-center shrink-0" />}
         <h1 className={`flex-1 min-w-0 truncate text-white font-semibold ${back ? 'text-xl' : 'text-2xl'}`}>

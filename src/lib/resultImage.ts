@@ -5,12 +5,13 @@ import { getGameHighlights } from '@/lib/gameHighlights'
 import {
   getEntities,
   getGameBadgeLabel,
-  getGameRanking,
+  getPlacements,
   getTeams,
   isEsliGame,
+  isHighWins,
   isSayiliGame,
 } from '@/lib/gameTypes'
-import { getGroupGameWinners } from '@/lib/groupStatsUtils'
+import { getRoundLabel } from '@/lib/roundDetails'
 import { getRoundEntityScore } from '@/lib/statsUtils'
 
 const WIDTH = 1080
@@ -34,6 +35,12 @@ const C = {
   tileEdge: '#cbbd9b',
   ink: '#1a1a2e',
   tileMinus: '#1c7a4a',
+  danger: '#ff7486',
+}
+
+interface Minus {
+  onPage: string
+  onTile: string
 }
 
 interface Entity {
@@ -56,22 +63,21 @@ const text = (size: number, weight = 500) => `${weight} ${size}px ${TEXT_FONT}`
 const score = (size: number) => `700 ${size}px ${SCORE_FONT}`
 
 function getEntityRows(game: Game, rounds: Round[]): Entity[] {
-  const ranking = getGameRanking(game, rounds)
-  const winners = new Set(getGroupGameWinners(game, rounds))
+  const placements = getPlacements(game, rounds)
   const teams = isEsliGame(game) ? getTeams(game) : []
   return getEntities(game)
     .map((name, i) => {
-      const total = ranking.find((r) => r.name === name)?.total ?? 0
+      const placement = placements.find((r) => r.name === name)
       return {
         name,
         players: teams[i] ?? [name],
-        total,
-        rank: 1 + ranking.filter((r) => r.total < total).length,
-        won: winners.has(name),
+        total: placement?.total ?? 0,
+        rank: placement?.rank ?? 1,
+        won: rounds.length > 0 && (placement?.won ?? false),
         tone: teams.length > 0 ? i * 2 : i,
       }
     })
-    .sort((a, b) => a.total - b.total)
+    .sort((a, b) => a.rank - b.rank)
 }
 
 async function loadFonts(sample: string) {
@@ -227,7 +233,7 @@ function drawHeader(p: Painter, game: Game, playedCount: number): number {
 }
 
 // Kazanan, büyük bir okey taşının üstünde durur
-function drawWinners(p: Painter, winners: Entity[], tied: boolean, y: number): number {
+function drawWinners(p: Painter, winners: Entity[], tied: boolean, minus: Minus, y: number): number {
   const inset = 56
   if (winners.length === 1) {
     const [winner] = winners
@@ -245,7 +251,7 @@ function drawWinners(p: Painter, winners: Entity[], tied: boolean, y: number): n
     const width = p.write(String(winner.total), PAD + inset - 6, y + height - 54, {
       font: score,
       size: 220,
-      color: winner.total < 0 ? C.tileMinus : C.ink,
+      color: winner.total < 0 ? minus.onTile : C.ink,
     })
     // Taşın sayısının altındaki daire
     p.circle(PAD + inset + width + 34, y + height - 72, 18, C.accent)
@@ -273,7 +279,7 @@ function drawWinners(p: Painter, winners: Entity[], tied: boolean, y: number): n
     p.write(String(winner.total), WIDTH - PAD - inset, top + 94, {
       font: score,
       size: 92,
-      color: winner.total < 0 ? C.tileMinus : C.ink,
+      color: winner.total < 0 ? minus.onTile : C.ink,
       align: 'right',
     })
   })
@@ -282,7 +288,7 @@ function drawWinners(p: Painter, winners: Entity[], tied: boolean, y: number): n
 
 const OTHER_ROW = 116
 
-function drawOthers(p: Painter, others: Entity[], y: number): number {
+function drawOthers(p: Painter, others: Entity[], minus: Minus, y: number): number {
   others.forEach((entity, i) => {
     const top = y + i * OTHER_ROW
     if (i > 0) p.line(top, PAD, WIDTH - PAD)
@@ -299,7 +305,7 @@ function drawOthers(p: Painter, others: Entity[], y: number): number {
     p.write(String(entity.total), WIDTH - PAD, top + 78, {
       font: score,
       size: 64,
-      color: entity.total < 0 ? C.minus : C.white,
+      color: entity.total < 0 ? minus.onPage : C.white,
       align: 'right',
     })
   })
@@ -330,7 +336,7 @@ function drawHighlights(p: Painter, highlights: { label: string; value: string }
   return y + Math.ceil(highlights.length / 2) * (HIGHLIGHT_ROW + gap) + 28
 }
 
-function drawRounds(p: Painter, game: Game, rounds: Round[], entities: string[], y: number): number {
+function drawRounds(p: Painter, game: Game, rounds: Round[], entities: string[], minus: Minus, y: number): number {
   const rowHeight = rounds.length > 16 ? 52 : 62
   const headHeight = 84
   const labelWidth = 96
@@ -356,9 +362,12 @@ function drawRounds(p: Painter, game: Game, rounds: Round[], entities: string[],
     const top = y + headHeight + row * rowHeight
     const baseline = top + rowHeight / 2 + 14
     p.line(top, PAD + 28, WIDTH - PAD - 28)
-    p.write(round.is_indicator_only ? '★' : String(number), PAD + labelWidth / 2 + 8, baseline, {
+    const label = getRoundLabel(round.details) ?? String(number)
+    p.write(round.is_indicator_only ? '★' : label, PAD + labelWidth / 2 + 8, baseline, {
       font: score,
       size: 32,
+      minSize: 24,
+      maxWidth: labelWidth - 20,
       color: round.is_indicator_only ? C.gold : C.muted,
       align: 'center',
     })
@@ -368,7 +377,7 @@ function drawRounds(p: Painter, game: Game, rounds: Round[], entities: string[],
       p.write(String(value), centerOf(i), baseline + 2, {
         font: score,
         size: 42,
-        color: value === 0 ? C.muted : special ? C.gold : value < 0 ? C.minus : C.white,
+        color: value === 0 ? C.muted : special ? C.gold : value < 0 ? minus.onPage : C.white,
         align: 'center',
       })
     })
@@ -382,6 +391,8 @@ export async function createResultImage(input: ResultImageInput): Promise<Blob |
   const winners = entities.filter((e) => e.won)
   const others = entities.filter((e) => !e.won)
   const highlights = getGameHighlights(game, rounds)
+  // Okeyde eksi iyidir ve yeşildir, çok puanın kazandığı oyunda kötüdür
+  const minus = isHighWins(game) ? { onPage: C.danger, onTile: C.ink } : { onPage: C.minus, onTile: C.tileMinus }
   const playedCount = rounds.filter((r) => !r.is_indicator_only).length
 
   const photos = new Map<string, HTMLImageElement>()
@@ -406,10 +417,10 @@ export async function createResultImage(input: ResultImageInput): Promise<Blob |
     ctx.fillRect(0, 0, WIDTH, canvas.height)
     const p = new Painter(ctx, photos)
     let y = drawHeader(p, game, playedCount)
-    y = drawWinners(p, winners, others.length === 0, y)
-    y = drawOthers(p, others, y)
+    y = drawWinners(p, winners, others.length === 0, minus, y)
+    y = drawOthers(p, others, minus, y)
     y = drawHighlights(p, highlights, y)
-    if (withRounds) y = drawRounds(p, game, rounds, getEntities(game), y)
+    if (withRounds) y = drawRounds(p, game, rounds, getEntities(game), minus, y)
     return y + PAD - 40
   }
 

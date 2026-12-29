@@ -21,7 +21,7 @@ const finishedNow = () => ({ status: 'finished' as const, finished_at: new Date(
 
 export type GameRecorder = ReturnType<typeof useGameRecorder>
 
-// Dört oyun türünün ortak kaydı: el ekleme, düzeltme, silme, oyunu bitirme
+// Bütün oyunların ortak kaydı: el ekleme, düzeltme, silme, oyunu bitirme
 export function useGameRecorder(gameId: string) {
   const navigate = useNavigate()
   const { currentGame, rounds: storedRounds, loadGame, clearGame } = useGameStore()
@@ -89,7 +89,11 @@ export function useGameRecorder(gameId: string) {
     return true
   }
 
-  const updateRound = async (round: Round, updates: RoundUpdates): Promise<boolean> => {
+  const updateRound = async (
+    round: Round,
+    updates: RoundUpdates,
+    options: { reopen?: boolean } = {}
+  ): Promise<boolean> => {
     if (!game) return false
     const { error } = await syncUpdateRound(gameId, round.id, updates)
     if (error) {
@@ -97,7 +101,12 @@ export function useGameRecorder(gameId: string) {
       showToast(`El kaydedilemedi: ${error.message}`, 'error')
       return false
     }
-    loadGame(game, rounds.map((r) => (r.id === round.id ? { ...r, ...updates } : r)))
+    const gameUpdates: GameUpdates = options.reopen ? { status: 'active', finished_at: null } : {}
+    loadGame({ ...game, ...gameUpdates }, rounds.map((r) => (r.id === round.id ? { ...r, ...updates } : r)))
+    if (options.reopen) {
+      const { error: updateError } = await syncUpdateGame(gameId, gameUpdates)
+      if (updateError) console.error('Oyun güncellenemedi:', updateError)
+    }
     return true
   }
 

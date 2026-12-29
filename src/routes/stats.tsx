@@ -15,9 +15,11 @@ import {
   computeGlobal101Stats,
   groupRoundsByGame,
 } from '@/lib/statsUtils'
-import { matchesGameFilter, is101Game, isBankoluGame, type GameTypeFilter } from '@/lib/gameTypes'
+import { matchesGameFilter, is101Game, isBankoluGame, isHighWins, type GameTypeFilter } from '@/lib/gameTypes'
 import { computeGlobalBankoluStats } from '@/lib/bankoluStatsUtils'
+import { GameFamilyTabs } from '@/components/GameFamilyTabs'
 import { GameTypeFilterTabs } from '@/components/GameTypeFilterTabs'
+import { useGameFamily } from '@/hooks/useGameFamily'
 import { FinishedGameRow } from '@/components/home/GameCards'
 import { computeEsliTeamStats } from '@/lib/teamStatsUtils'
 
@@ -61,11 +63,15 @@ function StatsPage() {
     setLoading(false)
   }
 
+  const { families, family, setFamily, familyGames } = useGameFamily(allGames)
+  const isOkey = family === 'okey'
+
   useEffect(() => {
     setListVisibleCount(PAGE_SIZE)
-  }, [gameFilter])
+  }, [gameFilter, family])
 
-  const games = allGames.filter((g) => matchesGameFilter(g, gameFilter))
+  const games = isOkey ? familyGames.filter((g) => matchesGameFilter(g, gameFilter)) : familyGames
+  const highWins = games.length > 0 && isHighWins(games[0])
   const gameIds = new Set(games.map((g) => g.id))
   const globalStats =
     games.length > 0 ? computeGlobalStats(games, allRounds.filter((r) => gameIds.has(r.game_id))) : null
@@ -91,13 +97,13 @@ function StatsPage() {
   const records = globalStats?.records
   const generalRecords = [
     records?.highestPenalty && {
-      title: 'En ağır el',
+      title: highWins ? 'En iyi el' : 'En ağır el',
       who: records.highestPenalty.player,
       value: String(records.highestPenalty.score),
       date: records.highestPenalty.date,
     },
     records?.lowestScore && {
-      title: records.lowestScore.okeyThrown ? 'En iyi el, okey atarak' : 'En iyi el',
+      title: highWins ? 'En kötü el' : records.lowestScore.okeyThrown ? 'En iyi el, okey atarak' : 'En iyi el',
       who: records.lowestScore.player,
       value: String(records.lowestScore.score),
       date: records.lowestScore.date,
@@ -134,17 +140,26 @@ function StatsPage() {
           </EmptyState>
         ) : (
           <div className="space-y-8">
-            <GameTypeFilterTabs value={gameFilter} onChange={setGameFilter} />
+            {(families.length > 1 || isOkey) && (
+              <div className="space-y-4">
+                <GameFamilyTabs families={families} value={family} onChange={setFamily} />
+                {isOkey && <GameTypeFilterTabs value={gameFilter} onChange={setGameFilter} />}
+              </div>
+            )}
 
             {games.length === 0 || !globalStats ? (
               <p className="text-muted text-center py-6">Bu türde biten oyun yok</p>
             ) : (
               <>
-                <div className="grid grid-cols-4 bg-surface rounded-3xl py-4 text-center">
+                <div className={`grid ${isOkey ? 'grid-cols-4' : 'grid-cols-2'} bg-surface rounded-3xl py-4 text-center`}>
                   <Count label="oyun" value={globalStats.totalGames} />
                   <Count label="el" value={globalStats.totalRounds} />
-                  <Count label="okey atıldı" value={globalStats.totalOkeyThrows} />
-                  <Count label="okey yandı" value={globalStats.totalOkeyBurns} />
+                  {isOkey && (
+                    <>
+                      <Count label="okey atıldı" value={globalStats.totalOkeyThrows} />
+                      <Count label="okey yandı" value={globalStats.totalOkeyBurns} />
+                    </>
+                  )}
                 </div>
 
                 <section>

@@ -8,24 +8,25 @@ export function formatScore(score: number): string {
   return score > 0 ? `+${score}` : String(score)
 }
 
-// Eksi puan iyidir ve yeşildir; ceza sıradandır, renk istemez
-export function scoreTone(score: number): string {
-  if (score < 0) return 'text-minus'
+// Okeyde eksi puan iyidir ve yeşildir; ceza sıradandır, renk istemez.
+// Çok puanın kazandığı oyunda eksi kötüdür
+export function scoreTone(score: number, highWins = false): string {
+  if (score < 0) return highWins ? 'text-danger' : 'text-minus'
   return score > 0 ? 'text-white' : 'text-muted'
 }
 
-export function scoreCell(score: number, mark?: string): BoardCell {
+export function scoreCell(score: number, mark?: string, highWins = false): BoardCell {
   if (score === 0) return { text: '0', tone: 'text-muted', mark }
-  return { text: String(score), tone: scoreTone(score), mark }
+  return { text: String(score), tone: scoreTone(score, highWins), mark }
 }
 
-export function totalCell(total: number): BoardCell {
-  return { text: String(total), tone: total < 0 ? 'text-minus' : 'text-white' }
+export function totalCell(total: number, highWins = false): BoardCell {
+  return { text: String(total), tone: total < 0 ? scoreTone(total, highWins) : 'text-white' }
 }
 
-// En düşük toplam öndedir; herkes eşitse önde olan yoktur
-export function getLeaders(totals: number[]): boolean[] {
-  const min = Math.min(...totals)
-  const tied = totals.every((total) => total === min)
-  return totals.map((total) => !tied && total === min)
+// Herkes eşitse önde olan yoktur
+export function getLeaders(totals: number[], highWins = false): boolean[] {
+  const best = highWins ? Math.max(...totals) : Math.min(...totals)
+  const tied = totals.every((total) => total === best)
+  return totals.map((total) => !tied && total === best)
 }

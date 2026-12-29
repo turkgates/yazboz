@@ -1,11 +1,13 @@
-import { createContext, useContext, useEffect } from 'react'
+import { createContext, useContext, useEffect, useMemo } from 'react'
 import { fetchPlayers, getSessionUser, supabase } from '@/lib/supabase'
 import { PLAYERS_REFRESH_EVENT } from '@/lib/friendUtils'
+import { useFriendAvatarsStore } from '@/stores/friendAvatarsStore'
 import { usePlayersStore } from '@/stores/playersStore'
 
 export interface KnownFace {
   name: string
   avatarUrl: string | null
+  userId?: string
 }
 
 // Grupta ve canlı masada kişinin görseli kendi profilinden gelir; o ekran bunları buraya koyar
@@ -41,8 +43,19 @@ async function refreshPlayers() {
 // Oyundaki isimleri kayıtlı oyuncularla eşler: görsel ve oyuncu sayfası için.
 // refresh: false, listeyi başka bir ekranın zaten yenilediği yerlerde kullanılır
 export function useSavedPlayers({ refresh = true } = {}) {
-  const players = usePlayersStore((s) => s.players)
+  const saved = usePlayersStore((s) => s.players)
+  const chosen = useFriendAvatarsStore((s) => s.avatars)
   const known = useContext(KnownFaces)
+
+  // Arkadaş için kendi seçtiğim görsel varsa oyunlarda da o görünür
+  const players = useMemo(
+    () =>
+      saved.map((player) => {
+        const url = player.linked_user_id ? chosen[player.linked_user_id] : undefined
+        return url ? { ...player, avatar_url: url } : player
+      }),
+    [saved, chosen]
+  )
 
   useEffect(() => {
     if (!refresh) return
@@ -58,8 +71,10 @@ export function useSavedPlayers({ refresh = true } = {}) {
 
   return {
     players,
-    avatarOf: (name: string) =>
-      known.find((face) => sameName(face.name, name))?.avatarUrl ?? find(name)?.avatar_url ?? null,
+    avatarOf: (name: string) => {
+      const face = known.find((k) => sameName(k.name, name))
+      return (face?.userId && chosen[face.userId]) || face?.avatarUrl || find(name)?.avatar_url || null
+    },
     idOf: (name: string) => find(name)?.id,
   }
 }

@@ -1,4 +1,11 @@
-export type GameRulesKey = 'cezali_okey' | 'sayili_okey' | 'yuzbir_okey' | 'bankolu_cezali_okey'
+export type GameRulesKey =
+  | 'cezali_okey'
+  | 'sayili_okey'
+  | 'yuzbir_okey'
+  | 'bankolu_cezali_okey'
+  | 'pisti'
+  | 'king'
+  | 'batak'
 
 export interface GameRuleSection {
   title: string
@@ -235,6 +242,98 @@ export const GAME_RULES: Record<GameRulesKey, GameRules> = {
       },
     ],
   },
+  pisti: {
+    title: 'Pişti',
+    description: 'Ortadaki kartları toplayıp puan biriktirirsin.',
+    sections: [
+      {
+        title: 'Amaç',
+        content: 'Hedef puana ilk ulaşan kazanır. Aynı elde iki kişi ulaşırsa puanı yüksek olan kazanır.',
+      },
+      {
+        title: 'Kart puanları',
+        content: [
+          'En çok kart toplayan: 3 (eşitse kimse yazmaz)',
+          'Karo 10: 3',
+          'Sinek 2: 2',
+          'Her as: 1',
+          'Her vale: 1',
+        ],
+      },
+      {
+        title: 'Pişti',
+        content: [
+          'Ortada tek kart varken aynısıyla almak: 10',
+          'Ortadaki tek valeyi valeyle almak: 20',
+        ],
+      },
+      {
+        title: 'Yazboza girerken',
+        content: 'Oyuncuya dokun, topladıklarını işaretle. Puanı uygulama hesaplar.',
+      },
+    ],
+  },
+  king: {
+    title: 'King',
+    description: 'Dört kişi, 20 el. Her elin türünü sırası gelen seçer.',
+    sections: [
+      {
+        title: 'Amaç',
+        content: '20 elin sonunda en çok puanı olan kazanır.',
+      },
+      {
+        title: 'Ceza elleri',
+        content: [
+          'El almaz: aldığın her el -50',
+          'Kupa almaz: her kupa -30',
+          'Erkek almaz: her papaz ve vale -60',
+          'Kız almaz: her kız -100',
+          'Rıfkı: kupa papazını alan -320',
+          'Son iki: son iki elin her biri -180',
+        ],
+      },
+      {
+        title: 'Koz elleri',
+        content: 'Seçen kozu söyler, alınan her el +50 yazar.',
+      },
+      {
+        title: 'Kaç kez oynanır?',
+        content: [
+          'Her ceza en fazla 2 kez, toplam 12 el',
+          'Koz toplam 8 el',
+          'Her oyuncu 3 ceza ve 2 koz seçer',
+        ],
+      },
+    ],
+  },
+  batak: {
+    title: 'Batak',
+    description: 'Kaç el alacağını söylersin, sözünü tutarsan yazarsın.',
+    sections: [
+      {
+        title: 'İhaleli',
+        content: [
+          'En yüksek sayıyı söyleyen ihaleyi alır ve kozu seçer',
+          'Dediği kadar ya da daha çok alırsa dediği kadar yazar',
+          'Alamazsa dediği kadar eksi yazar',
+          'Ötekiler aldığı el kadar yazar',
+          'Hiç el alamayan, ihale kadar eksi yazar',
+        ],
+      },
+      {
+        title: 'Eşli',
+        content: 'Eşlerin aldığı eller toplanır, puan takıma yazılır.',
+      },
+      {
+        title: 'Koz maça',
+        content: 'Koz hep maçadır. Herkes kaç el alacağını söyler: tutan dediği kadar, tutamayan dediği kadar eksi yazar.',
+      },
+      {
+        title: 'Kazanan',
+        content: 'Oyun bitince en çok puanı olan kazanır.',
+      },
+    ],
+  },
 }
 
 export function toRulesKey(gameType: string): GameRulesKey | null {
@@ -242,5 +341,6 @@ export function toRulesKey(gameType: string): GameRulesKey | null {
   if (gameType === 'sayili_okey') return 'sayili_okey'
   if (gameType === '101_okey') return 'yuzbir_okey'
   if (gameType === 'bankolu_cezali_okey') return 'bankolu_cezali_okey'
+  if (gameType === 'pisti' || gameType === 'king' || gameType === 'batak') return gameType
   return null
 }

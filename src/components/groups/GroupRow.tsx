@@ -19,7 +19,7 @@ export function GroupRow({ group }: { group: GroupSummary }) {
         </span>
       </span>
       <AvatarStack
-        faces={group.members.slice(0, VISIBLE_FACES).map((m) => ({ name: m.name, avatarUrl: m.avatar_url }))}
+        faces={group.members.slice(0, VISIBLE_FACES).map((m) => ({ name: m.name, avatarUrl: m.avatar_url, userId: m.user_id }))}
         size={40}
       />
       <ChevronRight size={18} className="text-muted shrink-0" />

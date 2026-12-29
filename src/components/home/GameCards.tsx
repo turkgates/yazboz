@@ -4,7 +4,17 @@ import { AvatarCluster, AvatarStack, type Face } from '@/components/AvatarGroup'
 import { useSavedPlayers } from '@/hooks/useSavedPlayers'
 import { getLeaders, scoreTone } from '@/lib/boardCells'
 import { formatDistanceToNow } from '@/lib/dateUtils'
-import { getEntities, getGameBadgeLabel, getGameRanking, getTeams, isEsliGame, isSayiliGame } from '@/lib/gameTypes'
+import {
+  getEntities,
+  getGameBadgeLabel,
+  getGameRanking,
+  getPlannedRounds,
+  getProgressLabel,
+  getTeams,
+  isEsliGame,
+  isHighWins,
+  isSayiliGame,
+} from '@/lib/gameTypes'
 import { getGroupGameWinners } from '@/lib/groupStatsUtils'
 import { useViewStore } from '@/stores/viewStore'
 import type { Game, Round } from '@/types'
@@ -14,8 +24,7 @@ function countPlayed(rounds: Round[]): number {
 }
 
 function getProgress(game: Game, rounds: Round[]): string {
-  const next = countPlayed(rounds) + 1
-  return isSayiliGame(game) ? `El ${next}` : `El ${Math.min(next, game.total_rounds)} / ${game.total_rounds}`
+  return getProgressLabel(game, countPlayed(rounds))
 }
 
 function getTitle(game: Game): string {
@@ -35,11 +44,13 @@ const FACE_SIZE: Record<number, number> = { 2: 88, 3: 76, 4: 62 }
 export function ActiveGameCard({ game, rounds }: { game: Game; rounds: Round[] }) {
   const facesOf = useGameFaces(game)
   const hideTotals = useViewStore((s) => s.hideTotals) && !isSayiliGame(game)
+  const highWins = isHighWins(game)
+  const plannedRounds = getPlannedRounds(game)
   const entities = getEntities(game)
   const teams = isEsliGame(game) ? getTeams(game) : []
   const totalByName = Object.fromEntries(getGameRanking(game, rounds).map((r) => [r.name, r.total]))
   const totals = entities.map((entity) => totalByName[entity] ?? 0)
-  const leaders = rounds.length > 0 && !hideTotals ? getLeaders(totals) : entities.map(() => false)
+  const leaders = rounds.length > 0 && !hideTotals ? getLeaders(totals, highWins) : entities.map(() => false)
 
   return (
     <Link
@@ -51,11 +62,11 @@ export function ActiveGameCard({ game, rounds }: { game: Game; rounds: Round[] }
         <span className="text-white text-xl font-semibold truncate">{getTitle(game)}</span>
         <span className="text-soft shrink-0">{getProgress(game, rounds)}</span>
       </span>
-      {!isSayiliGame(game) && (
+      {plannedRounds !== undefined && (
         <span className="block h-1.5 mt-3 mx-1 rounded-full bg-line overflow-hidden">
           <span
             className="block h-full rounded-full bg-gold"
-            style={{ width: `${Math.min(100, (countPlayed(rounds) / game.total_rounds) * 100)}%` }}
+            style={{ width: `${Math.min(100, (countPlayed(rounds) / plannedRounds) * 100)}%` }}
           />
         </span>
       )}
@@ -72,7 +83,7 @@ export function ActiveGameCard({ game, rounds }: { game: Game; rounds: Round[] }
             <span className="text-white font-medium truncate max-w-full">{entity}</span>
             <span
               className={`font-score font-bold text-3xl tabular-nums leading-tight ${
-                leaders[i] ? 'leader-tile px-2.5' : hideTotals ? 'text-muted' : totals[i] < 0 ? 'text-minus' : 'text-white'
+                leaders[i] ? 'leader-tile px-2.5' : hideTotals ? 'text-muted' : totals[i] < 0 ? scoreTone(totals[i], highWins) : 'text-white'
               }`}
             >
               {hideTotals ? '•••' : totals[i]}
@@ -140,7 +151,7 @@ export function FinishedGameRow({
         </span>
       </span>
       {best && rounds.length > 0 && (
-        <span className={`font-score font-bold text-2xl tabular-nums shrink-0 ${scoreTone(best.total)}`}>
+        <span className={`font-score font-bold text-2xl tabular-nums shrink-0 ${scoreTone(best.total, isHighWins(game))}`}>
           {best.total}
         </span>
       )}

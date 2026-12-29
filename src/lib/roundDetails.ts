@@ -2,6 +2,7 @@ import type { PlayerRoundInput, OkeyBurnType, PlayerStatus } from '@/lib/calcula
 import type { OkeyYuzbirFinishType, OkeyYuzbirPlayerInput } from '@/lib/101calculations'
 import type { BankoluPlayerInput } from '@/lib/bankoluCalculations'
 import type { SayiliFinishType } from '@/lib/gameTypes'
+import { getKingContract, type BatakEntry, type KingContract, type PistiEntry } from '@/lib/scoreGames'
 
 // Elin ham girişi. Anahtarlar oyuncu adıdır; eşli oyunun eski kayıtlarında ve sayılıda takım
 // etiketi olabilir. Oyuncu adı değişirse sunucu "players" anahtarlarını da taşır.
@@ -48,11 +49,37 @@ export interface SayiliRoundDetails {
   players: Record<string, { finish?: SayiliFinishType; drop: number }>
 }
 
+export interface PistiRoundDetails {
+  kind: 'pisti'
+  players: Record<string, PistiEntry>
+}
+
+export interface KingRoundDetails {
+  kind: 'king'
+  contract: KingContract
+  // count: aldığı el, kupa, kız... elin türüne göre
+  players: Record<string, { count: number }>
+}
+
+export interface BatakRoundDetails {
+  kind: 'batak'
+  players: Record<string, BatakEntry>
+}
+
+export interface SerbestRoundDetails {
+  kind: 'serbest'
+  players: Record<string, { points: number }>
+}
+
 export type RoundDetails =
   | CezaliRoundDetails
   | BankoluRoundDetails
   | YuzbirRoundDetails
   | SayiliRoundDetails
+  | PistiRoundDetails
+  | KingRoundDetails
+  | BatakRoundDetails
+  | SerbestRoundDetails
 
 export function buildCezaliDetails(
   noWinner: boolean,
@@ -144,6 +171,26 @@ export function buildSayiliDetails(
   }
 }
 
+// Puanın altındaki küçük not
+export function getScoreMark(details: RoundDetails | null | undefined, entity: string): string | undefined {
+  if (details?.kind === 'pisti') {
+    const entry = details.players[entity]
+    const count = entry ? entry.pistis + entry.jackPistis : 0
+    return count === 0 ? undefined : count === 1 ? 'Pişti' : `${count} pişti`
+  }
+  if (details?.kind === 'batak') {
+    // Koz maçada söz herkeste vardır, işaret bir şey anlatmaz
+    const isAuction = Object.values(details.players).some((entry) => entry.bid === undefined)
+    return isAuction && details.players[entity]?.bid !== undefined ? 'İhale' : undefined
+  }
+  return undefined
+}
+
+// King'de elin numarası yerine türü yazılır
+export function getRoundLabel(details: RoundDetails | null | undefined): string | undefined {
+  return details?.kind === 'king' ? getKingContract(details.contract).short : undefined
+}
+
 // Eli bitirenlerin anahtarları. null: ham giriş yok, eski kayıt
 export function getFinisherKeys(details: RoundDetails | null | undefined): string[] | null {
   if (!details) return null
@@ -152,6 +199,11 @@ export function getFinisherKeys(details: RoundDetails | null | undefined): strin
       return Object.keys(details.players).filter((k) => details.players[k].status === 'winner')
     case 'sayili':
       return Object.keys(details.players).filter((k) => !!details.players[k].finish)
+    case 'pisti':
+    case 'king':
+    case 'batak':
+    case 'serbest':
+      return []
     default:
       return Object.keys(details.players).filter((k) => details.players[k].winner)
   }

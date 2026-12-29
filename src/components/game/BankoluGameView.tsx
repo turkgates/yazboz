@@ -114,7 +114,7 @@ export function BankoluGameView({ recorder, game }: { recorder: GameRecorder; ga
         )
       }
       rowLabel={(round) => <RoundColorLabel round={round} />}
-      totals={totals.map(totalCell)}
+      totals={totals.map((total) => totalCell(total))}
       totalValues={totals}
       plannedRounds={game.total_rounds}
       onAddRound={form.openNew}

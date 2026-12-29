@@ -160,6 +160,7 @@ export function AddFriendSheet({
       {result && result !== 'not_found' && (
         <PersonRow
           name={result.display_name ?? '?'}
+          userId={result.id}
           avatarUrl={result.avatar_url}
           detail={`@${result.username}`}
           action={renderAction(result.id, result.display_name ?? 'Kullanıcı')}
@@ -174,6 +175,7 @@ export function AddFriendSheet({
               <PersonRow
                 key={s.id}
                 name={s.name}
+                userId={s.id}
                 avatarUrl={s.avatarUrl}
                 detail={s.groupName}
                 action={renderAction(s.id, s.name)}
@@ -205,18 +207,20 @@ export function AddFriendSheet({
 
 function PersonRow({
   name,
+  userId,
   avatarUrl,
   detail,
   action,
 }: {
   name: string
+  userId: string
   avatarUrl: string | null
   detail: string
   action: ReactNode
 }) {
   return (
     <div className="flex items-center gap-4">
-      <PlayerAvatar name={name} avatarUrl={avatarUrl} size={56} />
+      <PlayerAvatar name={name} userId={userId} avatarUrl={avatarUrl} size={56} />
       <div className="flex-1 min-w-0">
         <p className="text-white text-lg font-medium truncate">{name}</p>
         <p className="text-muted text-sm truncate">{detail}</p>

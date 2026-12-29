@@ -7,12 +7,14 @@ import { AVATAR_URLS } from '@/lib/avatars'
 interface AvatarPickerProps {
   name: string
   value: string | null
+  // Görselsiz seçeneği gösterilsin mi
+  withNone?: boolean
   // null: görsel yok, kişi simgesi
   onPick: (url: string | null) => void
   onPhoto: (file: File) => void
 }
 
-export function AvatarPicker({ name, value, onPick, onPhoto }: AvatarPickerProps) {
+export function AvatarPicker({ name, value, withNone = true, onPick, onPhoto }: AvatarPickerProps) {
   const fileRef = useRef<HTMLInputElement>(null)
 
   return (
@@ -37,13 +39,13 @@ export function AvatarPicker({ name, value, onPick, onPhoto }: AvatarPickerProps
         >
           <Camera size={24} />
         </button>
-        {[null, ...AVATAR_URLS].map((url, i) => {
+        {(withNone ? [null, ...AVATAR_URLS] : AVATAR_URLS).map((url) => {
           const selected = value === url
           return (
             <button
               key={url ?? 'none'}
               type="button"
-              aria-label={url ? `Görünüm ${i}` : 'Görselsiz'}
+              aria-label={url ? `Görünüm ${AVATAR_URLS.indexOf(url) + 1}` : 'Görselsiz'}
               aria-pressed={selected}
               onClick={() => onPick(url)}
               className="relative rounded-full"

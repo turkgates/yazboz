@@ -140,7 +140,7 @@ function MergeRequestPage() {
 
       <div className="flex-1 px-4 pt-2 max-w-lg mx-auto w-full flex flex-col gap-4">
         <section className="bg-surface rounded-3xl p-5 flex flex-col items-center text-center">
-          <PlayerAvatar name={requesterName} avatarUrl={requester?.avatar_url} size={88} />
+          <PlayerAvatar name={requesterName} userId={request?.requester_id} avatarUrl={requester?.avatar_url} size={88} />
           <p className="text-white text-lg font-semibold leading-snug mt-3">
             {requesterName}, "{localName}" oyuncusunun sen olduğunu söylüyor
           </p>

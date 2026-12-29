@@ -2,7 +2,7 @@ import type { CezaliGameSettings, Game, Round } from '@/types'
 import { DEFAULT_SETTINGS } from '@/types'
 import { deriveOkeyBurnType, getFakeOkeyBurnPenalty, getOkeyBurnPenalty } from '@/lib/calculations'
 import { getBurnFromDetails, getFinisherKeys } from '@/lib/roundDetails'
-import { is101Game, isBankoluGame, isCezaliGame, isCezaliSettings, isEsliGame, getEffectiveWinnersCount, getEntities, getTeams, teamLabel, getGameRanking } from '@/lib/gameTypes'
+import { is101Game, isBankoluGame, isCezaliGame, isCezaliSettings, isEsliGame, getEntities, getTeams, teamLabel, getPlacements, hasRoundWinner, isBetterScore, isHighWins, isScoreGameType } from '@/lib/gameTypes'
 
 export function getScoreForPlayer(scores: Record<string, number>, playerName: string): number {
   if (playerName in scores) return scores[playerName] ?? 0
@@ -54,6 +54,13 @@ const includesName = (names: string[], name: string) =>
 
 // Eşlide eşlerden biri biterse el takımın sayılır
 export function isRoundWinner(game: Game, round: Round, playerName: string): boolean {
+  // Okey dışında "biten" yoktur: elin en iyi puanını alan kazanır, herkes eşitse kimse
+  if (!hasRoundWinner(game)) return false
+  if (isScoreGameType(game.game_type)) {
+    const mine = getPlayerRoundScore(game, round, playerName)
+    const scores = getEntities(game).map((entity) => getRoundEntityScore(game, round, entity))
+    return scores.some((s) => s !== mine) && !scores.some((s) => isBetterScore(game, s, mine))
+  }
   const finishers = getFinishers(game, round)
   if (finishers) {
     const mates = getTeams(game).find((t) => includesName(t, playerName)) ?? [playerName]
@@ -87,16 +94,12 @@ export function getPlayerGameResult(
   const entity = getPlayerEntity(game, playerName)
   if (!entity) return null
 
-  const ranking = getGameRanking(game, rounds)
-  const row = ranking.find((r) => r.name.toLowerCase() === entity.toLowerCase())
+  const placements = getPlacements(game, rounds)
+  const row = placements.find((r) => r.name.toLowerCase() === entity.toLowerCase())
   if (!row) return null
 
-  // Eşit puanlılar aynı sırayı paylaşır
-  const rank = 1 + ranking.filter((r) => r.total < row.total).length
-  const winnersCount = getEffectiveWinnersCount(game)
-  const totals = ranking.map((r) => r.total)
-  const last = row.total === Math.max(...totals) && row.total !== Math.min(...totals)
-  return { entity, rank, won: rank <= winnersCount, last }
+  const last = row.rank > 1 && !placements.some((r) => isBetterScore(game, row.total, r.total))
+  return { entity, rank: row.rank, won: row.won, last }
 }
 
 export function isOkeyBurn(
@@ -161,8 +164,8 @@ export function computePlayerProfileStats(
     const gameTotal = gameRounds.reduce((sum, r) => sum + getPlayerRoundScore(game, r, playerName), 0)
     totalScore += gameTotal
 
-    if (bestGame === null || gameTotal < bestGame) bestGame = gameTotal
-    if (worstGame === null || gameTotal > worstGame) worstGame = gameTotal
+    if (bestGame === null || isBetterScore(game, gameTotal, bestGame)) bestGame = gameTotal
+    if (worstGame === null || isBetterScore(game, worstGame, gameTotal)) worstGame = gameTotal
 
     const result = getPlayerGameResult(game, gameRounds, playerName)
 
@@ -175,8 +178,8 @@ export function computePlayerProfileStats(
       const score = getPlayerRoundScore(game, round, playerName)
       totalRounds++
 
-      if (bestRound === null || score < bestRound) bestRound = score
-      if (worstRound === null || score > worstRound) worstRound = score
+      if (bestRound === null || isBetterScore(game, score, bestRound)) bestRound = score
+      if (worstRound === null || isBetterScore(game, worstRound, score)) worstRound = score
 
       if (threwOkey(game, round, playerName)) okeyCount++
 
@@ -286,7 +289,7 @@ export function computeComparisonStats(
 
     const hasOkey = isCezaliGame(game) || isBankoluGame(game)
     for (const round of gameRounds) {
-      if (round.is_indicator_only) continue
+      if (round.is_indicator_only || !hasRoundWinner(game)) continue
       rounds++
       if (isRoundWinner(game, round, playerName)) roundWins++
       if (hasOkey && threwOkey(game, round, playerName)) okeyThrows++
@@ -481,13 +484,15 @@ export function computeGlobalStats(
     }
   }
 
+  // Çağıran tek bir oyunun kayıtlarını verir, yön hepsinde aynıdır
+  const highWins = games.length > 0 && isHighWins(games[0])
   const playerStats = [...playerMap.values()]
     .map((p) => ({
       ...p,
       winPercentage: p.gamesPlayed > 0 ? Math.round((p.wins / p.gamesPlayed) * 100) : 0,
       averageGameScore: p.gamesPlayed > 0 ? Math.round(p.totalScore / p.gamesPlayed) : 0,
     }))
-    .sort((a, b) => b.wins - a.wins || a.averageGameScore - b.averageGameScore)
+    .sort((a, b) => b.wins - a.wins || (highWins ? -1 : 1) * (a.averageGameScore - b.averageGameScore))
 
   const topOkeyThrow = [...okeyThrowByPlayer.entries()].sort((a, b) => b[1] - a[1])[0]
   const topOkeyBurn = [...okeyBurnByPlayer.entries()].sort((a, b) => b[1] - a[1])[0]

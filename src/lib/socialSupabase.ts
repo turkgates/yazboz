@@ -920,14 +920,14 @@ export async function fetchPlayerSuggestionsWithSocial(
 
   const groupsRes = await fetchMyGroups(userId)
   const groupMemberMap: Record<string, string> = {}
-  const groupMemberAvatars: Record<string, string | null> = {}
+  const groupMembers: Record<string, { avatarUrl: string | null; userId: string }> = {}
   for (const group of (groupsRes.data ?? [])) {
     const { data: members } = await fetchGroupMembers(group.id)
     for (const m of members ?? []) {
       const name = m.profiles?.display_name
       if (name) {
         groupMemberMap[name] = group.name
-        groupMemberAvatars[name] = m.profiles?.avatar_url ?? null
+        groupMembers[name] = { avatarUrl: m.profiles?.avatar_url ?? null, userId: m.user_id }
       }
     }
   }
@@ -951,7 +951,8 @@ export async function fetchPlayerSuggestionsWithSocial(
     if (name.toLowerCase().includes(q) && !knownNames.has(name.toLowerCase())) {
       suggestions.push({
         name,
-        avatarUrl: groupMemberAvatars[name],
+        avatarUrl: groupMembers[name].avatarUrl,
+        linkedUserId: groupMembers[name].userId,
         isGroupMember: true,
         groupName,
       })

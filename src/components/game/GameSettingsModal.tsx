@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { NumberStepper } from '@/components/ui/NumberStepper'
 import { Sheet } from '@/components/ui/Sheet'
+import { TargetInput } from '@/components/ui/TargetInput'
 import type { Game } from '@/types'
 import { useGameStore } from '@/stores/gameStore'
 import { loadGameWithRounds, syncUpdateGame, syncUpdateRound } from '@/lib/gameSync'
@@ -8,8 +9,9 @@ import { renameDetailsKeys } from '@/lib/roundDetails'
 import {
   getTeams,
   getEffectiveWinnersCount,
+  getPlannedRounds,
+  getTarget,
   isEsliGame,
-  isSayiliGame,
   teamLabel,
 } from '@/lib/gameTypes'
 
@@ -72,11 +74,14 @@ export function GameSettingsModal({ game, roundsPlayed, onClose, onSaved }: Prop
   const { loadGame } = useGameStore()
   // Oynanan ellerden aza inilirse oyun bitmiş mi sürüyor mu belli olmaz
   const minRounds = Math.max(1, roundsPlayed)
-  const showRounds = !isSayiliGame(game)
+  // King'in el sayısı kuraldan gelir
+  const showRounds = getPlannedRounds(game) !== undefined && game.game_type !== 'king'
+  const savedTarget = getTarget(game)
   const showWinnersCount = !isEsliGame(game) && game.players.length > 2
 
   const [note, setNote] = useState('note' in game.settings ? (game.settings.note ?? '') : '')
   const [totalRounds, setTotalRounds] = useState(game.total_rounds)
+  const [target, setTarget] = useState(savedTarget)
   const [playerNames, setPlayerNames] = useState<string[]>([...game.players])
   const [winnersCount, setWinnersCount] = useState(getEffectiveWinnersCount(game))
   const [saving, setSaving] = useState(false)
@@ -87,6 +92,11 @@ export function GameSettingsModal({ game, roundsPlayed, onClose, onSaved }: Prop
     // Skorlar isimle tutulur: aynı isim iki oyuncunun puanını birbirine yazar
     if (new Set(trimmedNames.map((n) => n.toLocaleLowerCase('tr'))).size !== trimmedNames.length) {
       setError('Aynı isim iki kez kullanılamaz')
+      return
+    }
+
+    if (savedTarget !== undefined && !target) {
+      setError('Hedef puanı yaz')
       return
     }
 
@@ -109,6 +119,7 @@ export function GameSettingsModal({ game, roundsPlayed, onClose, onSaved }: Prop
         ...game.settings,
         note: note.trim() || undefined,
         ...(showWinnersCount ? { winnersCount } : {}),
+        ...(savedTarget !== undefined ? { target } : {}),
       }
 
       let newBankoHistory = game.banko_history
@@ -214,6 +225,13 @@ export function GameSettingsModal({ game, roundsPlayed, onClose, onSaved }: Prop
             {roundsPlayed > 0 && <p className="text-muted text-sm">{roundsPlayed} el oynandı</p>}
           </div>
           <NumberStepper value={totalRounds} min={minRounds} max={MAX_ROUNDS} onChange={setTotalRounds} />
+        </div>
+      )}
+
+      {savedTarget !== undefined && (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-white font-medium">Hedef puan</p>
+          <TargetInput value={target} onChange={setTarget} />
         </div>
       )}
 

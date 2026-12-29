@@ -49,8 +49,9 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         runtimeCaching: [
           {
-            // Oyun ve eller telefonda ayrıca saklanır: önbellekten gelen eski yanıt yeni elleri silerdi
-            urlPattern: /^https:\/\/[^/]*\.supabase\.co\/(?!rest\/v1\/(games|rounds)(\?|$)).*/i,
+            // Oyunlar, eller ve arkadaşa seçilen görseller telefonda ayrıca saklanır:
+            // önbellekten gelen eski yanıt yenileri silerdi
+            urlPattern: /^https:\/\/[^/]*\.supabase\.co\/(?!rest\/v1\/(games|rounds|friend_avatars)(\?|$)).*/i,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'supabase-cache',
