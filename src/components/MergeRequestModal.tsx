@@ -146,7 +146,7 @@ export function MergeRequestModal({
       }
     >
       <div className="flex items-center gap-3">
-        <PlayerAvatar name={friendName} avatarUrl={friendAvatarUrl} size={48} />
+        <PlayerAvatar name={friendName} userId={friendUserId} avatarUrl={friendAvatarUrl} size={48} />
         <p className="text-soft text-sm">
           {friendName} onaylarsa seçtiğin oyuncunun oyunları onun istatistiklerine eklenir. Onay gelene kadar bir şey
           değişmez.

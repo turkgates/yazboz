@@ -471,7 +471,7 @@ function FriendsSection({ friends }: { friends: Friend[] }) {
               params={{ friendId: friend.friend_id }}
               className="flex flex-col items-center gap-2 w-18 shrink-0"
             >
-              <PlayerAvatar name={name} avatarUrl={friend.friend_profile?.avatar_url} size={64} />
+              <PlayerAvatar name={name} userId={friend.friend_id} avatarUrl={friend.friend_profile?.avatar_url} size={64} />
               <span className="text-white text-sm truncate w-full text-center">{name}</span>
             </Link>
           )

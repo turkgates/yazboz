@@ -128,6 +128,7 @@ export function WinnerStep({
 }
 
 const COLUMN_AVATAR: Record<number, number> = { 2: 104, 3: 84, 4: 66 }
+const TEAM_AVATAR = 72
 
 // Elin ikinci adımı: her oyuncu yazbozdaki gibi kendi sütununda durur.
 // Eşlide sütunlar takım takım ayrılır ve yazboza geçecek toplam başlıkta görünür
@@ -137,14 +138,26 @@ export function EntryColumns({
   winners,
   scores,
   badge,
+  facesOf = (key) => [key],
+  order = players,
+  highWins = false,
+  onSelect,
   renderFields,
 }: {
   players: string[]
   teams: string[][]
   winners: string[]
-  scores: Record<string, number> | null
+  // null: puan henüz belli değil. Hiç verilmezse puan satırı çizilmez
+  scores?: Record<string, number> | null
   badge?: (player: string) => ReactNode
-  renderFields: (player: string) => ReactNode
+  // Takım tek sütun olarak giriliyorsa içindeki oyuncular
+  facesOf?: (key: string) => string[]
+  // Yazbozdaki sıra: kişinin rengi her ekranda aynı kalır
+  order?: string[]
+  highWins?: boolean
+  // Verilirse sütunun kendisi düğmedir
+  onSelect?: (player: string) => void
+  renderFields?: (player: string) => ReactNode
 }) {
   const { avatarOf } = useSavedPlayers({ refresh: false })
   const wide = useLandscapeBoard()
@@ -154,39 +167,48 @@ export function EntryColumns({
     const isWinner = winners.includes(player)
     const score = scores?.[player]
     const scoreText = score === undefined ? '–' : scoreCell(score).text
+    const faces = facesOf(player)
+    const Column = onSelect ? 'button' : 'div'
     return (
-      <div
+      <Column
         key={player}
+        {...(onSelect ? { type: 'button' as const, 'aria-pressed': isWinner, onClick: () => onSelect(player) } : {})}
         data-winner={isWinner || undefined}
         className={`group min-w-0 rounded-2xl px-1.5 pt-3 pb-1.5 flex flex-col items-center gap-1.5 ${
           isWinner ? 'bg-tile text-tile-ink' : 'bg-raised text-white'
         }`}
       >
-        <span className="relative">
-          <PlayerAvatar
-            name={player}
-            avatarUrl={avatarOf(player)}
-            tone={players.indexOf(player)}
-            size={avatarSize}
-          />
+        <span className="relative flex">
+          {faces.map((name, i) => (
+            <PlayerAvatar
+              key={name}
+              name={name}
+              avatarUrl={avatarOf(name)}
+              tone={order.indexOf(name)}
+              size={faces.length > 1 ? Math.min(avatarSize, TEAM_AVATAR) : avatarSize}
+              className={i > 0 ? '-ml-4' : ''}
+            />
+          ))}
           {badge?.(player)}
         </span>
         <span className="max-w-full truncate font-medium leading-tight">{player}</span>
-        <span
-          className={`font-score font-bold tabular-nums leading-none h-9 flex items-center ${
-            scoreText.length > 4 ? 'text-2xl' : 'text-3xl'
-          } ${
-            score === undefined
-              ? 'text-line-strong'
-              : isWinner
-                ? score < 0 ? 'text-tile-minus' : 'text-tile-ink'
-                : scoreTone(score)
-          }`}
-        >
-          {scoreText}
-        </span>
-        {renderFields(player)}
-      </div>
+        {scores !== undefined && (
+          <span
+            className={`font-score font-bold tabular-nums leading-none h-9 flex items-center ${
+              scoreText.length > 4 ? 'text-2xl' : 'text-3xl'
+            } ${
+              score === undefined
+                ? 'text-line-strong'
+                : isWinner
+                  ? score < 0 && !highWins ? 'text-tile-minus' : 'text-tile-ink'
+                  : scoreTone(score, highWins)
+            }`}
+          >
+            {scoreText}
+          </span>
+        )}
+        {renderFields?.(player)}
+      </Column>
     )
   }
 

@@ -1,11 +1,11 @@
 import { createFileRoute, Link, redirect } from '@tanstack/react-router'
 import { getLocalSession } from '@/lib/supabase'
-import { is101Game, isBankoluGame, isSayiliGame } from '@/lib/gameTypes'
+import { is101Game, isBankoluGame, isSayiliGame, isScoreGameType } from '@/lib/gameTypes'
 import { BankoluGameView } from '@/components/game/BankoluGameView'
 import { CezaliGameView } from '@/components/game/CezaliGameView'
 import { OkeyYuzbirGameView } from '@/components/game/OkeyYuzbirGameView'
 import { SayiliGameView } from '@/components/game/SayiliGameView'
-import { useEdgeToEdge } from '@/hooks/useEdgeToEdge'
+import { ScoreGameView } from '@/components/game/ScoreGameView'
 import { useGameRecorder } from '@/hooks/useGameRecorder'
 
 export const Route = createFileRoute('/game/$gameId')({
@@ -20,7 +20,6 @@ function GamePage() {
   const { gameId } = Route.useParams()
   const recorder = useGameRecorder(gameId)
   const { game, loading } = recorder
-  useEdgeToEdge()
 
   if (loading) {
     return (
@@ -48,7 +47,9 @@ function GamePage() {
       ? OkeyYuzbirGameView
       : isBankoluGame(game)
         ? BankoluGameView
-        : CezaliGameView
+        : isScoreGameType(game.game_type)
+          ? ScoreGameView
+          : CezaliGameView
 
   return <View recorder={recorder} game={game} />
 }

@@ -1,6 +1,18 @@
-import type { Game, GameSettings, OkeyYuzbirSettings, Round, SayiliOkeySettings } from '@/types'
+import type {
+  Game,
+  GameSettings,
+  OkeyYuzbirSettings,
+  Round,
+  SayiliOkeySettings,
+  ScoreGameSettings,
+  ScoreGameType,
+} from '@/types'
 import { calculateTotals, getRanking } from '@/lib/calculations'
 import { compute101Totals, get101Ranking } from '@/lib/101calculations'
+import { KING_ROUNDS, PISTI_TARGET } from '@/lib/scoreGames'
+
+// Kaç el oynanacağı belli olmayan oyunda el sayısı sütununa yazılan değer
+const OPEN_ENDED_ROUNDS = 99
 
 export type GameFilterKey = 'cezali' | 'sayili' | '101' | 'bankolu' | 'solo' | 'esli'
 export type GameTypeFilter = GameFilterKey[]
@@ -44,6 +56,12 @@ export function getEntities(game: Game): string[] {
   return isEsliGame(game) ? getTeams(game).map(teamLabel) : game.players
 }
 
+// Yazbozun sütunları: teklide oyuncu, eşlide takım
+export function getColumns(game: Game): { key: string; players: string[] }[] {
+  const teams = isEsliGame(game) ? getTeams(game) : []
+  return getEntities(game).map((key, i) => ({ key, players: teams[i] ?? [key] }))
+}
+
 export function isCezaliGame(game: Game): boolean {
   return game.game_type === 'cezali_okey' || game.game_type === 'cezali_esli'
 }
@@ -65,6 +83,108 @@ export function isCezaliEsli(game: Game): boolean {
     (game.game_type === 'cezali_okey' && game.game_subtype === 'esli') ||
     game.game_type === 'cezali_esli'
   )
+}
+
+// ── Okey dışındaki oyunlar ──
+const SCORE_GAME_LABELS: Record<ScoreGameType, string> = {
+  pisti: 'Pişti',
+  king: 'King',
+  batak: 'Batak',
+  serbest: 'Serbest skor',
+}
+
+export const DEFAULT_SCORE_SETTINGS: Record<ScoreGameType, ScoreGameSettings> = {
+  pisti: { ending: 'target', target: PISTI_TARGET, highWins: true },
+  king: { ending: 'rounds', highWins: true },
+  batak: { ending: 'rounds', target: 51, highWins: true, batakVariant: 'ihaleli' },
+  serbest: { ending: 'manual', target: 100, highWins: true, gameName: '' },
+}
+
+export function isScoreGameType(type: string): type is ScoreGameType {
+  return type in SCORE_GAME_LABELS
+}
+
+export function getScoreSettings(game: Game): ScoreGameSettings | null {
+  return isScoreGameType(game.game_type) ? (game.settings as ScoreGameSettings) : null
+}
+
+export function isHighWins(game: Game): boolean {
+  return getScoreSettings(game)?.highWins ?? false
+}
+
+// King ve batakta "el almak" kâğıt toplamaktır, elin tek bir kazananı yoktur
+export function hasRoundWinner(game: Game): boolean {
+  return game.game_type !== 'king' && game.game_type !== 'batak'
+}
+
+export function isBetterScore(game: Game, a: number, b: number): boolean {
+  return isHighWins(game) ? a > b : a < b
+}
+
+// undefined: kaç el oynanacağı baştan belli değil
+export function getPlannedRounds(game: Game): number | undefined {
+  if (isSayiliGame(game)) return undefined
+  const settings = getScoreSettings(game)
+  if (settings && settings.ending !== 'rounds') return undefined
+  return game.total_rounds
+}
+
+export function getTarget(game: Game): number | undefined {
+  const settings = getScoreSettings(game)
+  return settings?.ending === 'target' ? settings.target : undefined
+}
+
+// Sayılı kendi kuralıyla biter, burada hep açık görünür
+export function isGameComplete(game: Game, rounds: Round[]): boolean {
+  const planned = getPlannedRounds(game)
+  if (planned !== undefined) return rounds.length >= planned
+  const target = getTarget(game)
+  return target !== undefined && getGameRanking(game, rounds).some((row) => row.total >= target)
+}
+
+export function getProgressLabel(game: Game, playedCount: number): string {
+  const next = playedCount + 1
+  const planned = getPlannedRounds(game)
+  return planned === undefined ? `El ${next}` : `El ${Math.min(next, planned)} / ${planned}`
+}
+
+export function getTotalRounds(type: ScoreGameType, settings: ScoreGameSettings, chosen: number): number {
+  if (type === 'king') return KING_ROUNDS
+  return settings.ending === 'rounds' ? chosen : OPEN_ENDED_ROUNDS
+}
+
+// Puanları birbiriyle karşılaştırılabilen oyunlar: okey türleri bir arada, ötekiler ayrı ayrı
+export interface GameFamily {
+  key: string
+  label: string
+}
+
+export const OKEY_FAMILY: GameFamily = { key: 'okey', label: 'Okey' }
+
+export function getGameFamily(game: Game): GameFamily {
+  if (!isScoreGameType(game.game_type)) return OKEY_FAMILY
+  const label = getScoreGameName(game)
+  if (game.game_type !== 'serbest') return { key: game.game_type, label: SCORE_GAME_LABELS[game.game_type] }
+  return { key: `serbest:${label.toLocaleLowerCase('tr')}`, label }
+}
+
+// Okey başta, ötekiler çok oynanandan aza
+export function listGameFamilies(games: Game[]): GameFamily[] {
+  const counts = new Map<string, { family: GameFamily; count: number }>()
+  for (const game of games) {
+    const family = getGameFamily(game)
+    const entry = counts.get(family.key) ?? { family, count: 0 }
+    counts.set(family.key, { ...entry, count: entry.count + 1 })
+  }
+  return [...counts.values()]
+    .sort((a, b) => Number(b.family.key === 'okey') - Number(a.family.key === 'okey') || b.count - a.count)
+    .map((entry) => entry.family)
+}
+
+function getScoreGameName(game: Game): string {
+  const settings = getScoreSettings(game)
+  if (game.game_type === 'batak' && settings?.batakVariant === 'koz_maca') return 'Koz Maça Batak'
+  return settings?.gameName?.trim() || SCORE_GAME_LABELS[game.game_type as ScoreGameType]
 }
 
 export function getGameTypeLabel(
@@ -109,6 +229,7 @@ export function teamLabel(team: string[]): string {
 
 export function getGameBadgeLabel(game: Game): string {
   const subtype = game.game_subtype ?? (game.game_type === 'cezali_esli' ? 'esli' : 'solo')
+  if (isScoreGameType(game.game_type)) return `${subtype === 'esli' ? 'Eşli ' : ''}${getScoreGameName(game)}`
   const type = game.game_type === 'cezali_esli' ? 'cezali_okey' : game.game_type
   return getGameTypeLabel(type, subtype)
 }
@@ -201,6 +322,13 @@ export function getGameRanking(
   game: Game,
   rounds: Round[]
 ): Array<{ name: string; total: number; rank: number }> {
+  if (isScoreGameType(game.game_type)) {
+    const totals = calculateTotals(getEntities(game), rounds.map((r) => r.scores))
+    return Object.entries(totals)
+      .map(([name, total]) => ({ name, total }))
+      .sort((a, b) => (isHighWins(game) ? b.total - a.total : a.total - b.total))
+      .map((row, i) => ({ ...row, rank: i + 1 }))
+  }
   if (is101Game(game)) {
     const keys = isEsliGame(game) ? getTeams(game).map(teamLabel) : game.players
     const totals = compute101Totals(keys, rounds.map((r) => r.scores))
@@ -226,6 +354,23 @@ export function getGameRanking(
   }
   const totals = calculateTotals(game.players, rounds.map((r) => r.scores))
   return getRanking(totals)
+}
+
+export interface Placement {
+  name: string
+  total: number
+  // Eşit puanlılar aynı sırayı paylaşır
+  rank: number
+  won: boolean
+}
+
+export function getPlacements(game: Game, rounds: Round[]): Placement[] {
+  const ranking = getGameRanking(game, rounds)
+  const winnersCount = getEffectiveWinnersCount(game)
+  return ranking.map(({ name, total }) => {
+    const rank = 1 + ranking.filter((row) => isBetterScore(game, row.total, total)).length
+    return { name, total, rank, won: rank <= winnersCount }
+  })
 }
 
 export function getIndicatorUsedThisEl(

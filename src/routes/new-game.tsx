@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate, redirect } from '@tanstack/react-router'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase, getSessionUser, getLocalSession } from '@/lib/supabase'
 import { fetchGroupMembers } from '@/lib/socialSupabase'
 import { useSettingsStore, useGameStore } from '@/stores/gameStore'
@@ -7,13 +7,35 @@ import { AnimatePresence } from 'framer-motion'
 import { ChevronDown, Plus } from 'lucide-react'
 import { v4 as uuidv4 } from 'uuid'
 import { loadGameWithRounds, syncCreateGame } from '@/lib/gameSync'
-import type { Game, GameSubtype, GameType, OkeyYuzbirSettings, SayiliOkeySettings } from '@/types'
+import type {
+  BatakVariant,
+  Game,
+  GameEnding,
+  GameSubtype,
+  GameType,
+  OkeyYuzbirSettings,
+  SayiliOkeySettings,
+  ScoreGameSettings,
+  ScoreGameType,
+} from '@/types'
 import { PlayerAvatar } from '@/components/PlayerAvatar'
 import { Segmented } from '@/components/ui/Segmented'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { PlayerPickerSheet } from '@/components/newGame/PlayerPickerSheet'
+import { OnOffToggle, SettingRow, StackedSetting } from '@/components/newGame/SettingRows'
 import { NumberStepper } from '@/components/ui/NumberStepper'
-import { DEFAULT_101_SETTINGS, DEFAULT_SAYILI_SETTINGS, isEsliGame, isSayiliGame } from '@/lib/gameTypes'
+import { TargetInput } from '@/components/ui/TargetInput'
+import { TextField } from '@/components/ui/TextField'
+import {
+  DEFAULT_101_SETTINGS,
+  DEFAULT_SAYILI_SETTINGS,
+  DEFAULT_SCORE_SETTINGS,
+  getScoreSettings,
+  getTotalRounds,
+  isEsliGame,
+  isSayiliGame,
+  isScoreGameType,
+} from '@/lib/gameTypes'
 import { useSavedPlayers } from '@/hooks/useSavedPlayers'
 import { GameRulesModal } from '@/components/GameRulesModal'
 import type { GameRulesKey } from '@/lib/gameRules'
@@ -31,7 +53,7 @@ export const Route = createFileRoute('/new-game')({
   component: NewGamePage,
 })
 
-type MainCategory = 'cezali' | 'sayili' | '101' | 'bankolu'
+type MainCategory = 'cezali' | 'sayili' | '101' | 'bankolu' | ScoreGameType
 
 const MAX_PLAYERS = 4
 
@@ -41,19 +63,48 @@ const CATEGORY_BY_TYPE: Record<GameType, MainCategory> = {
   sayili_okey: 'sayili',
   '101_okey': '101',
   bankolu_cezali_okey: 'bankolu',
+  pisti: 'pisti',
+  king: 'king',
+  batak: 'batak',
+  serbest: 'serbest',
 }
 
-const GAME_TYPES: {
+interface GameTypeOption {
   key: MainCategory
+  gameType: GameType
   label: string
   description: string
-  rules: GameRulesKey
-}[] = [
-  { key: 'cezali', label: 'Cezalı', description: 'Elde kalan taş, okeyin rengine göre katlanıp ceza yazılır.', rules: 'cezali_okey' },
-  { key: '101', label: '101', description: 'Yüz birle el açılır, açamayan 202 yazar.', rules: 'yuzbir_okey' },
-  { key: 'bankolu', label: 'Bankolu', description: 'Cezalı gibi, ama herkes oyun boyunca bir kez banko demek zorunda.', rules: 'bankolu_cezali_okey' },
-  { key: 'sayili', label: 'Sayılı', description: 'Her bitiş sayını düşürür, sıfıra ilk inen kazanır.', rules: 'sayili_okey' },
+  rules?: GameRulesKey
+  // Verilmezse iki, üç ya da dört kişi
+  playerCounts?: number[]
+}
+
+const OKEY_TYPES: GameTypeOption[] = [
+  { key: 'cezali', gameType: 'cezali_okey', label: 'Cezalı', description: 'Elde kalan taş, okeyin rengine göre katlanıp ceza yazılır.', rules: 'cezali_okey' },
+  { key: '101', gameType: '101_okey', label: '101', description: 'Yüz birle el açılır, açamayan 202 yazar.', rules: 'yuzbir_okey' },
+  { key: 'bankolu', gameType: 'bankolu_cezali_okey', label: 'Bankolu', description: 'Cezalı gibi, ama herkes oyun boyunca bir kez banko demek zorunda.', rules: 'bankolu_cezali_okey' },
+  { key: 'sayili', gameType: 'sayili_okey', label: 'Sayılı', description: 'Her bitiş sayını düşürür, sıfıra ilk inen kazanır.', rules: 'sayili_okey' },
 ]
+
+const OTHER_TYPES: GameTypeOption[] = [
+  { key: 'pisti', gameType: 'pisti', label: 'Pişti', description: 'Topladığın kartlar ve piştiler puan olur, hedefe ilk ulaşan kazanır.', rules: 'pisti' },
+  { key: 'king', gameType: 'king', label: 'King', description: 'Dört kişi 20 el oynar: 12 ceza, 8 koz. En çok puan kazanır.', rules: 'king', playerCounts: [4] },
+  { key: 'batak', gameType: 'batak', label: 'Batak', description: 'Sözünü tutan dediği kadar yazar, batan dediği kadar eksi.', rules: 'batak', playerCounts: [3, 4] },
+  { key: 'serbest', gameType: 'serbest', label: 'Serbest', description: 'Listede olmayan her oyun için: puanları kendin yazarsın.' },
+]
+
+const TYPE_GROUPS = [
+  { title: 'Okey', types: OKEY_TYPES },
+  { title: 'Diğer oyunlar', types: OTHER_TYPES },
+]
+
+const DEFAULT_PLAYER_COUNTS = [2, 3, MAX_PLAYERS]
+
+const ENDING_LABELS: Record<GameEnding, string> = {
+  manual: 'Ben bitiririm',
+  rounds: 'El sayısı',
+  target: 'Hedef puan',
+}
 
 function NewGamePage() {
   const navigate = useNavigate()
@@ -71,6 +122,7 @@ function NewGamePage() {
   const [totalRounds, setTotalRounds] = useState(cezaliSettings.defaultRounds)
   const [sayiliSettings, setSayiliSettings] = useState<SayiliOkeySettings>(DEFAULT_SAYILI_SETTINGS)
   const [yuzbirSettings, setYuzbirSettings] = useState<OkeyYuzbirSettings>(DEFAULT_101_SETTINGS)
+  const [scoreSettings, setScoreSettings] = useState(DEFAULT_SCORE_SETTINGS)
   const [winnersCount, setWinnersCount] = useState(1)
   const { players: savedPlayers, avatarOf } = useSavedPlayers()
   const [loading, setLoading] = useState(false)
@@ -78,8 +130,18 @@ function NewGamePage() {
   const [showRules, setShowRules] = useState(false)
   const [showDrops, setShowDrops] = useState(false)
 
-  const isEsli = subtype === 'esli'
-  const effectivePlayerCount = isEsli ? 4 : playerCount
+  const selectedType = [...OKEY_TYPES, ...OTHER_TYPES].find((t) => t.key === category)!
+  const scoreType = isScoreGameType(category) ? category : null
+  const score = scoreType && scoreSettings[scoreType]
+  const updateScore = (changes: Partial<ScoreGameSettings>) => {
+    if (scoreType) setScoreSettings((prev) => ({ ...prev, [scoreType]: { ...prev[scoreType], ...changes } }))
+  }
+
+  // King ve koz maçada herkes kendine oynar
+  const canPair = category !== 'king' && !(category === 'batak' && score?.batakVariant === 'koz_maca')
+  const isEsli = subtype === 'esli' && canPair
+  const playerCounts = selectedType.playerCounts ?? DEFAULT_PLAYER_COUNTS
+  const effectivePlayerCount = isEsli ? 4 : playerCounts.includes(playerCount) ? playerCount : MAX_PLAYERS
   // En az bir kişi kaybetmeli; eşlide tek takım kazanır
   const maxWinners = isEsli ? 1 : effectivePlayerCount - 1
   const effectiveWinners = Math.min(winnersCount, maxWinners)
@@ -120,7 +182,11 @@ function NewGamePage() {
       setNames((prev) => prev.map((_, i) => game.players[i] ?? ''))
       setPlayerCount(game.players.length)
       setWinnersCount(settings.winnersCount ?? 1)
-      if (isSayiliGame(game)) {
+      const savedScore = getScoreSettings(game)
+      if (savedScore) {
+        setScoreSettings((prev) => ({ ...prev, [game.game_type]: { ...savedScore, note: undefined } }))
+        if (savedScore.ending === 'rounds' && game.game_type !== 'king') setTotalRounds(game.total_rounds)
+      } else if (isSayiliGame(game)) {
         setSayiliSettings({ ...DEFAULT_SAYILI_SETTINGS, ...(settings as SayiliOkeySettings) })
       } else {
         setTotalRounds(game.total_rounds)
@@ -151,6 +217,10 @@ function NewGamePage() {
       setError('Aynı isim iki kez kullanılamaz')
       return
     }
+    if (score?.ending === 'target' && !score.target) {
+      setError('Hedef puanı yaz')
+      return
+    }
 
     const { data: { user } } = await getSessionUser()
     if (!user) {
@@ -162,15 +232,6 @@ function NewGamePage() {
     setError('')
 
     const gameId = uuidv4()
-    const gameType: GameType =
-      category === 'sayili'
-        ? 'sayili_okey'
-        : category === '101'
-          ? '101_okey'
-          : category === 'bankolu'
-            ? 'bankolu_cezali_okey'
-            : 'cezali_okey'
-
     const teams = isEsli
       ? [[filledNames[0], filledNames[1]], [filledNames[2], filledNames[3]]] as string[][]
       : null
@@ -179,15 +240,22 @@ function NewGamePage() {
       id: gameId,
       user_id: user.id,
       recorded_by: user.id,
-      game_type: gameType,
-      game_subtype: subtype,
+      game_type: selectedType.gameType,
+      game_subtype: isEsli ? ('esli' as const) : ('solo' as const),
       status: 'active' as const,
-      total_rounds: category === 'sayili' ? 99 : totalRounds,
+      total_rounds:
+        scoreType && score
+          ? getTotalRounds(scoreType, score, totalRounds)
+          : category === 'sayili'
+            ? 99
+            : totalRounds,
       players: filledNames,
       teams,
       katlamali: category === '101' ? yuzbirSettings.katlamali : undefined,
       banko_history: category === 'bankolu' ? {} : undefined,
-      settings: category === 'sayili'
+      settings: score
+        ? { ...score, winnersCount: effectiveWinners }
+        : category === 'sayili'
         ? { ...sayiliSettings, winnersCount: effectiveWinners }
         : category === '101'
           ? { ...yuzbirSettings, winnersCount: effectiveWinners }
@@ -214,7 +282,6 @@ function NewGamePage() {
     setLoading(false)
   }
 
-  const selectedType = GAME_TYPES.find((t) => t.key === category)!
   const seated = names.slice(0, effectivePlayerCount)
   const emptySeat = seated.findIndex((name) => !name)
   const seatedKeys = new Set(seated.map((name) => name.toLocaleLowerCase('tr')))
@@ -251,55 +318,88 @@ function NewGamePage() {
 
       <main className="px-4 pt-1 pb-36 max-w-lg mx-auto space-y-7">
         <section>
-          <div className="grid grid-cols-4 gap-2">
-            {GAME_TYPES.map((type) => {
-              const isSelected = category === type.key
-              return (
-                <button
-                  key={type.key}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => {
-                    setCategory(type.key)
-                    setError('')
-                  }}
-                  className={`h-14 rounded-2xl font-semibold ${
-                    isSelected
-                      ? 'bg-tile text-tile-ink shadow-[0_3px_0_var(--color-tile-edge)]'
-                      : 'bg-surface text-white active:bg-raised'
-                  }`}
-                >
-                  {type.label}
-                </button>
-              )
-            })}
-          </div>
-          <div className="flex items-center justify-between gap-4 mt-3 px-1">
+          {TYPE_GROUPS.map((group) => (
+            <div key={group.title} className="mb-4">
+              <h2 className="text-soft text-sm font-medium mb-2 px-1">{group.title}</h2>
+              <div className="grid grid-cols-4 gap-2">
+                {group.types.map((type) => {
+                  const isSelected = category === type.key
+                  return (
+                    <button
+                      key={type.key}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => {
+                        setCategory(type.key)
+                        setError('')
+                      }}
+                      className={`h-14 rounded-2xl font-semibold ${
+                        isSelected
+                          ? 'bg-tile text-tile-ink shadow-[0_3px_0_var(--color-tile-edge)]'
+                          : 'bg-surface text-white active:bg-raised'
+                      }`}
+                    >
+                      {type.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
+          <div className="flex items-center justify-between gap-4 min-h-10 px-1">
             <p className="text-soft text-sm">{selectedType.description}</p>
-            <button
-              type="button"
-              onClick={() => setShowRules(true)}
-              className="h-10 px-1 text-accent-bright text-sm font-medium shrink-0"
-            >
-              Kurallar
-            </button>
+            {selectedType.rules && (
+              <button
+                type="button"
+                onClick={() => setShowRules(true)}
+                className="h-10 px-1 text-accent-bright text-sm font-medium shrink-0"
+              >
+                Kurallar
+              </button>
+            )}
           </div>
+          {category === 'serbest' && (
+            <div className="mt-3">
+              <TextField
+                label="Oyunun adı"
+                hideLabel
+                placeholder="Oyunun adı, örneğin Tavla"
+                value={score?.gameName ?? ''}
+                maxLength={24}
+                onChange={(e) => updateScore({ gameName: e.target.value })}
+              />
+            </div>
+          )}
+          {category === 'batak' && (
+            <div className="mt-3">
+              <Segmented
+                options={[
+                  { value: 'ihaleli' as BatakVariant, label: 'İhaleli' },
+                  { value: 'koz_maca' as BatakVariant, label: 'Koz maça' },
+                ]}
+                value={score?.batakVariant ?? 'ihaleli'}
+                onChange={(batakVariant) => updateScore({ batakVariant })}
+              />
+            </div>
+          )}
         </section>
 
         <section>
           <div className="flex items-center justify-between gap-3 mb-3">
             <h2 className="text-white text-lg font-semibold px-1">Oyuncular</h2>
-            <div className="w-40">
-              <Segmented
-                size="sm"
-                options={[
-                  { value: 'solo' as GameSubtype, label: 'Tekli' },
-                  { value: 'esli' as GameSubtype, label: 'Eşli' },
-                ]}
-                value={subtype}
-                onChange={setSubtype}
-              />
-            </div>
+            {canPair && (
+              <div className="w-40">
+                <Segmented
+                  size="sm"
+                  options={[
+                    { value: 'solo' as GameSubtype, label: 'Tekli' },
+                    { value: 'esli' as GameSubtype, label: 'Eşli' },
+                  ]}
+                  value={subtype}
+                  onChange={setSubtype}
+                />
+              </div>
+            )}
           </div>
 
           {isEsli ? (
@@ -318,18 +418,20 @@ function NewGamePage() {
             <>
               <div
                 className="grid gap-1.5 p-1.5 bg-surface rounded-3xl"
-                style={{ gridTemplateColumns: `repeat(${playerCount}, minmax(0, 1fr))` }}
+                style={{ gridTemplateColumns: `repeat(${effectivePlayerCount}, minmax(0, 1fr))` }}
               >
                 {seated.map((_, i) => renderSeat(i))}
               </div>
-              <div className="mt-2">
-                <Segmented
-                  size="sm"
-                  options={[2, 3, MAX_PLAYERS].map((count) => ({ value: count, label: `${count} kişi` }))}
-                  value={playerCount}
-                  onChange={setPlayerCount}
-                />
-              </div>
+              {playerCounts.length > 1 && (
+                <div className="mt-2">
+                  <Segmented
+                    size="sm"
+                    options={playerCounts.map((count) => ({ value: count, label: `${count} kişi` }))}
+                    value={effectivePlayerCount}
+                    onChange={setPlayerCount}
+                  />
+                </div>
+              )}
             </>
           )}
 
@@ -352,9 +454,38 @@ function NewGamePage() {
         </section>
 
         <section className="bg-surface rounded-2xl px-4 divide-y divide-line/60">
-          {category !== 'sayili' && (
+          {category === 'serbest' && score && (
+            <StackedSetting label="Kim kazanır?">
+              <Segmented
+                options={[
+                  { value: 'high', label: 'En çok puan' },
+                  { value: 'low', label: 'En az puan' },
+                ]}
+                value={score.highWins ? 'high' : 'low'}
+                onChange={(value) => updateScore({ highWins: value === 'high' })}
+              />
+            </StackedSetting>
+          )}
+          {score && (category === 'serbest' || category === 'batak') && (
+            <StackedSetting label="Ne zaman biter?">
+              <Segmented
+                size={category === 'serbest' ? 'sm' : 'md'}
+                options={(['manual', 'rounds', 'target'] as const)
+                  .filter((ending) => category === 'serbest' || ending !== 'manual')
+                  .map((ending) => ({ value: ending as GameEnding, label: ENDING_LABELS[ending] }))}
+                value={score.ending}
+                onChange={(ending) => updateScore({ ending })}
+              />
+            </StackedSetting>
+          )}
+          {(score ? score.ending === 'rounds' && category !== 'king' : category !== 'sayili') && (
             <SettingRow label="El sayısı">
               <NumberStepper value={totalRounds} min={1} max={50} onChange={setTotalRounds} />
+            </SettingRow>
+          )}
+          {score?.ending === 'target' && (
+            <SettingRow label="Hedef puan" detail="Biri ulaşınca oyun biter.">
+              <TargetInput value={score.target} onChange={(target) => updateScore({ target })} />
             </SettingRow>
           )}
           {maxWinners > 1 && (
@@ -474,42 +605,9 @@ function NewGamePage() {
         )}
       </AnimatePresence>
 
-      <GameRulesModal gameType={selectedType.rules} isOpen={showRules} onClose={() => setShowRules(false)} />
-    </div>
-  )
-}
-
-function OnOffToggle({
-  label,
-  value,
-  onChange,
-}: {
-  label: string
-  value: boolean
-  onChange: (value: boolean) => void
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-label={label}
-      aria-checked={value}
-      onClick={() => onChange(!value)}
-      className={`w-14 h-8 rounded-full p-1 shrink-0 transition-colors ${value ? 'bg-accent' : 'bg-line-strong'}`}
-    >
-      <span className={`block w-6 h-6 rounded-full bg-white transition-transform ${value ? 'translate-x-6' : ''}`} />
-    </button>
-  )
-}
-
-function SettingRow({ label, detail, children }: { label: string; detail?: string; children: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-3 min-h-16 py-2">
-      <span className="min-w-0">
-        <span className="block text-white font-medium">{label}</span>
-        {detail && <span className="block text-muted text-sm mt-0.5">{detail}</span>}
-      </span>
-      {children}
+      {selectedType.rules && (
+        <GameRulesModal gameType={selectedType.rules} isOpen={showRules} onClose={() => setShowRules(false)} />
+      )}
     </div>
   )
 }

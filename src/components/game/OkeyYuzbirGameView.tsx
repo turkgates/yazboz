@@ -60,7 +60,7 @@ export function OkeyYuzbirGameView({ recorder, game }: { recorder: GameRecorder;
           return score <= SPECIAL_FINISH ? { ...cell, tone: 'text-gold' } : cell
         })
       }
-      totals={totals.map(totalCell)}
+      totals={totals.map((total) => totalCell(total))}
       totalValues={totals}
       plannedRounds={game.total_rounds}
       note={showFloor ? `Açılış ${openFloor.points}` : undefined}

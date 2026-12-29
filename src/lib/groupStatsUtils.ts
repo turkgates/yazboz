@@ -1,8 +1,10 @@
 import type { Game, Round } from '@/types'
 import {
   getGameBadgeLabel,
-  getGameRanking,
-  getEffectiveWinnersCount,
+  isHighWins,
+  listGameFamilies,
+  getPlacements,
+  isBetterScore,
   isBankoluGame,
   isCezaliGame,
 } from '@/lib/gameTypes'
@@ -91,10 +93,13 @@ function computeMemberStats(
       const score = getPlayerRoundScore(game, round, member.name)
       total += score
       if (round.is_indicator_only) continue
-      if (score < 0 && (!bestRound || score < bestRound.score)) bestRound = { score, game }
-      if (score > 0 && (!worstRound || score > worstRound.score)) worstRound = { score, game }
+      // Okeyde eksi iyi, çok puanın kazandığı oyunda artı iyidir
+      const good = isHighWins(game) ? score > 0 : score < 0
+      if (score === 0) continue
+      if (good && (!bestRound || isBetterScore(game, score, bestRound.score))) bestRound = { score, game }
+      if (!good && (!worstRound || isBetterScore(game, worstRound.score, score))) worstRound = { score, game }
     }
-    if (!bestGame || total < bestGame.score) bestGame = { score: total, game }
+    if (!bestGame || isBetterScore(game, total, bestGame.score)) bestGame = { score: total, game }
   }
 
   return {
@@ -201,6 +206,14 @@ export function computeGroupStats(
   const rateCandidates = memberStats.filter((m) => m.games >= MIN_GAMES_FOR_RATE)
   const bestRate = Math.max(0, ...rateCandidates.map((m) => m.winRate))
 
+  // Ayrı oyunların puanı yan yana konmaz: rekor ancak tek oyun seçiliyken anlamlı
+  const comparable = listGameFamilies(games).length === 1
+  const highWins = comparable && isHighWins(games[0])
+  const higher = (a: number, b: number) => a > b
+  const lower = (a: number, b: number) => a < b
+  const better = highWins ? higher : lower
+  const worse = highWins ? lower : higher
+
   const memberNames = new Set(members.map((m) => m.name.toLowerCase()))
   const bestPair = computeEsliTeamStats(games, roundsByGame).topTeams.find(
     (team) => team.wins > 0 && team.players.every((p) => memberNames.has(p.toLowerCase()))
@@ -233,13 +246,24 @@ export function computeGroupStats(
       countRecord(memberStats, { key: 'streak', title: 'En uzun seri' }, (m) => m.longestStreak, (v) => `${v} oyun üst üste`, 2),
       countRecord(memberStats, { key: 'okey', title: 'Okey kralı' }, (m) => m.okeyThrows, (v) => `${v} okey`),
       countRecord(memberStats, { key: 'hands', title: 'En çok el alan' }, (m) => m.roundWins, (v) => `${v} el`),
-      scoreRecord(memberStats, { key: 'best-round', title: 'En iyi el' }, (m) => m.bestRound, (a, b) => a < b),
-      scoreRecord(memberStats, { key: 'best-game', title: 'En iyi oyun' }, (m) => m.bestGame, (a, b) => a < b),
+      comparable
+        ? scoreRecord(memberStats, { key: 'best-round', title: 'En iyi el' }, (m) => m.bestRound, better)
+        : null,
+      comparable
+        ? scoreRecord(memberStats, { key: 'best-game', title: 'En iyi oyun' }, (m) => m.bestGame, better)
+        : null,
       countRecord(memberStats, { key: 'played', title: 'Müdavim' }, (m) => m.games, (v) => `${v} oyun`),
     ]),
     worstRecords: withoutEmpty([
       countRecord(memberStats, { key: 'burns', title: 'En çok yakan' }, (m) => m.okeyBurns, (v) => `${v} kez`),
-      scoreRecord(memberStats, { key: 'worst-round', title: 'En ağır ceza' }, (m) => m.worstRound, (a, b) => a > b),
+      comparable
+        ? scoreRecord(
+            memberStats,
+            { key: 'worst-round', title: highWins ? 'En kötü el' : 'En ağır ceza' },
+            (m) => m.worstRound,
+            worse
+          )
+        : null,
       countRecord(memberStats, { key: 'last', title: 'En çok sonuncu olan' }, (m) => m.lastPlaces, (v) => `${v} kez`),
     ]),
     gameRecords: withoutEmpty([
@@ -270,9 +294,7 @@ export function computeGroupStats(
 
 export function getGroupGameWinners(game: Game, rounds: Round[]): string[] {
   if (rounds.length === 0) return []
-  const ranking = getGameRanking(game, rounds)
-  const winnersCount = getEffectiveWinnersCount(game)
-  return ranking
-    .filter((row) => 1 + ranking.filter((r) => r.total < row.total).length <= winnersCount)
+  return getPlacements(game, rounds)
+    .filter((row) => row.won)
     .map((row) => row.name)
 }

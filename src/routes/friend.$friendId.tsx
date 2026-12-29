@@ -1,5 +1,5 @@
 import { createFileRoute, Link, redirect, useNavigate } from '@tanstack/react-router'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AnimatePresence } from 'framer-motion'
 import { ChevronRight, Link2, UserMinus } from 'lucide-react'
 import { getSessionUser, getLocalSession } from '@/lib/supabase'
@@ -31,6 +31,7 @@ import { KnownFaces } from '@/hooks/useSavedPlayers'
 import { Segmented } from '@/components/ui/Segmented'
 import { ConfirmDialog } from '@/components/ui/Sheet'
 import { HeaderAction, PageHeader } from '@/components/layout/PageHeader'
+import { FriendPortrait } from '@/components/friends/FriendPortrait'
 import { GameResultModal } from '@/components/GameResultModal'
 import { MergeRequestModal } from '@/components/MergeRequestModal'
 import { PlayerAvatar } from '@/components/PlayerAvatar'
@@ -49,6 +50,9 @@ type Tab = 'compare' | 'stats'
 type Scope = 'shared' | 'overall'
 
 const RECENT_GAMES = 5
+const DUEL_SIZE = 88
+// Önde olanın çevresinde taş rengi halka durur
+const LEADER_RING = 'ring-4 ring-tile ring-offset-3 ring-offset-surface'
 
 function FriendDetailPage() {
   const { friendId } = Route.useParams()
@@ -204,13 +208,29 @@ function FriendDetailPage() {
       <div className="flex-1 px-4 pt-2 max-w-lg mx-auto w-full flex flex-col gap-4">
         <section className="bg-surface rounded-3xl px-4 pt-5 pb-4">
           <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-            <Duelist name={myName || '?'} label="Sen" avatarUrl={me?.avatar_url} leading={myWins > friendWins} />
+            <Duelist label="Sen">
+              <PlayerAvatar
+                name={myName || '?'}
+                avatarUrl={me?.avatar_url}
+                size={DUEL_SIZE}
+                className={myWins > friendWins ? LEADER_RING : ''}
+              />
+            </Duelist>
             <p className="text-white font-score font-bold text-6xl tabular-nums whitespace-nowrap leading-none">
               {myWins}
               <span className="text-muted mx-1.5">–</span>
               {friendWins}
             </p>
-            <Duelist name={friendName} label={friendName} avatarUrl={friend.avatar_url} leading={friendWins > myWins} />
+            <Duelist label={friendName}>
+              <FriendPortrait
+                userId={myId}
+                friendId={friendId}
+                name={friendName}
+                avatarUrl={friend.avatar_url}
+                size={DUEL_SIZE}
+                className={friendWins > myWins ? LEADER_RING : ''}
+              />
+            </Duelist>
           </div>
           <p className="text-white text-lg font-semibold text-center mt-4">{verdict}</p>
           {together > 0 && <p className="text-soft text-sm text-center mt-0.5">{details}</p>}
@@ -324,7 +344,7 @@ function FriendDetailPage() {
 
       <KnownFaces value={[
         { name: myName, avatarUrl: me?.avatar_url ?? null },
-        { name: friendName, avatarUrl: friend.avatar_url },
+        { name: friendName, avatarUrl: friend.avatar_url, userId: friendId },
       ]}>
         <GameResultModal
           gameId={selectedGameId ?? ''}
@@ -422,26 +442,10 @@ function OutcomeLabel({ outcome }: { outcome: HeadToHeadOutcome }) {
   return <span className={`shrink-0 text-sm font-semibold ${tone}`}>{label}</span>
 }
 
-// Önde olanın çevresinde taş rengi halka durur
-function Duelist({
-  name,
-  label,
-  avatarUrl,
-  leading,
-}: {
-  name: string
-  label: string
-  avatarUrl: string | null | undefined
-  leading: boolean
-}) {
+function Duelist({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0 flex flex-col items-center gap-3">
-      <PlayerAvatar
-        name={name}
-        avatarUrl={avatarUrl}
-        size={88}
-        className={leading ? 'ring-4 ring-tile ring-offset-3 ring-offset-surface' : ''}
-      />
+      {children}
       <span className="text-white text-lg font-medium truncate max-w-full">{label}</span>
     </div>
   )

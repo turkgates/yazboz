@@ -7,6 +7,8 @@ import { BottomNavBar } from '@/components/layout/BottomNavBar'
 import { SyncBanner } from '@/components/layout/SyncBanner'
 import { Toaster } from '@/components/layout/Toaster'
 import { PendingMergeModal, MergeRequestModal } from '@/components/MergeRequestModal'
+import { refreshFriendAvatars } from '@/lib/friendAvatars'
+import { PLAYERS_REFRESH_EVENT } from '@/lib/friendUtils'
 import { MERGE_OPEN_EVENT } from '@/lib/notificationUtils'
 
 export const Route = createRootRoute({
@@ -61,6 +63,21 @@ function RootLayout() {
       setMergeUserId(pending ? user.id : null)
     })
   }, [user, mergeCheckKey])
+
+  const userId = user?.id
+  useEffect(() => {
+    if (!userId) return
+    const load = () => {
+      refreshFriendAvatars(userId).catch((error) => console.error('Arkadaş görselleri yüklenemedi:', error))
+    }
+    load()
+    window.addEventListener(PLAYERS_REFRESH_EVENT, load)
+    window.addEventListener('online', load)
+    return () => {
+      window.removeEventListener(PLAYERS_REFRESH_EVENT, load)
+      window.removeEventListener('online', load)
+    }
+  }, [userId])
 
   const openMergeForFriend = useCallback(async (friendUserId: string) => {
     const { data: profile } = await supabase

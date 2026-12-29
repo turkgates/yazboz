@@ -15,7 +15,9 @@ import {
   isSayiliGame,
   getSayiliEntityScore,
   getGameBadgeLabel,
+  hasRoundWinner,
   is101Game,
+  isHighWins,
   matchesGameFilter,
   type GameFilterKey,
   type GameTypeFilter,
@@ -24,7 +26,10 @@ import { computePlayerBankoluStats } from '@/lib/bankoluStatsUtils'
 import { formatDate } from '@/lib/dateUtils'
 import { scoreTone } from '@/lib/boardCells'
 import { GameResultModal } from '@/components/GameResultModal'
+import { GameFamilyTabs } from '@/components/GameFamilyTabs'
 import { GameTypeFilterTabs } from '@/components/GameTypeFilterTabs'
+import { useGameFamily } from '@/hooks/useGameFamily'
+import { computePlayerSpecials } from '@/lib/scoreGameStats'
 
 export interface PlayerStatsProps {
   playerName: string
@@ -182,9 +187,12 @@ export function PlayerStats({
       .finally(() => setLoading(false))
   }, [playerName, ownerUserId, externalGames, externalRoundsByGame])
 
+  const { families, family, setFamily, familyGames } = useGameFamily(allGames)
+  const isOkey = family === 'okey'
+
   const filteredGames = useMemo(
-    () => allGames.filter((game) => matchesGameFilter(game, filter)),
-    [allGames, filter]
+    () => (isOkey ? familyGames.filter((game) => matchesGameFilter(game, filter)) : familyGames),
+    [familyGames, isOkey, filter]
   )
 
   const filteredRoundsByGame = useMemo(() => {
@@ -249,7 +257,12 @@ export function PlayerStats({
 
   return (
     <div className="flex flex-col gap-7">
-      <GameTypeFilterTabs value={filter} onChange={setFilter} />
+      {(families.length > 1 || isOkey) && (
+        <div className="space-y-4">
+          <GameFamilyTabs families={families} value={family} onChange={setFamily} />
+          {isOkey && <GameTypeFilterTabs value={filter} onChange={setFilter} />}
+        </div>
+      )}
 
       {filteredGames.length === 0 ? (
         <p className="text-muted text-center py-6">Bu türde biten oyun yok</p>
@@ -289,15 +302,18 @@ export function PlayerStats({
             title="Eller"
             stats={[
               ['Oynadığı el', roundStats.totalRounds],
-              ['Bittiği el', `${roundStats.winnerRounds} (%${roundStats.roundWinRate})`],
-              ...(includesAny(filter, ['cezali', 'bankolu'])
+              ...(filteredGames.some(hasRoundWinner)
+                ? ([[isOkey ? 'Bittiği el' : 'Kazandığı el', `${roundStats.winnerRounds} (%${roundStats.roundWinRate})`]] as [string, string][])
+                : []),
+              ...computePlayerSpecials(playerName, filteredGames, filteredRoundsByGame),
+              ...(isOkey && includesAny(filter, ['cezali', 'bankolu'])
                 ? ([
                     ['Okey attı', profileStats.okeyCount],
                     ['Okeyi yaktı', profileStats.burnedCount],
                     ['Sahte okeyde ceza yedi', specialStats.fakeOkeyCount],
                   ] as [string, number][])
                 : []),
-              ...(specialStats.statsBankolu
+              ...(isOkey && specialStats.statsBankolu
                 ? ([['Banko dedi', specialStats.statsBankolu.totalBankos]] as [string, number][])
                 : []),
             ]}
@@ -351,7 +367,7 @@ export function PlayerStats({
                     {formatDate(item.game.finished_at ?? item.game.created_at)}
                   </span>
                 </span>
-                <span className={`font-score font-semibold text-xl tabular-nums ${scoreTone(item.total)}`}>
+                <span className={`font-score font-semibold text-xl tabular-nums ${scoreTone(item.total, isHighWins(item.game))}`}>
                   {item.total}
                 </span>
               </button>

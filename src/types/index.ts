@@ -2,7 +2,10 @@ export type Color = 'black' | 'red' | 'yellow' | 'green'
 
 export type GameStatus = 'active' | 'finished'
 
-export type GameType = 'cezali_okey' | 'cezali_esli' | 'sayili_okey' | '101_okey' | 'bankolu_cezali_okey'
+export type GameType = 'cezali_okey' | 'cezali_esli' | 'sayili_okey' | '101_okey' | 'bankolu_cezali_okey' | ScoreGameType
+
+// Okey dışındaki oyunlar
+export type ScoreGameType = 'pisti' | 'king' | 'batak' | 'serbest'
 
 export type GameSubtype = 'solo' | 'esli'
 
@@ -45,7 +48,24 @@ export interface OkeyYuzbirSettings {
   winnersCount?: number
 }
 
-export type GameSettings = CezaliGameSettings | SayiliOkeySettings | OkeyYuzbirSettings
+// El sayısı dolunca, biri hedef puana ulaşınca ya da elle
+export type GameEnding = 'rounds' | 'target' | 'manual'
+
+export type BatakVariant = 'ihaleli' | 'koz_maca'
+
+export interface ScoreGameSettings {
+  ending: GameEnding
+  target?: number
+  // Okeyde az puan kazanır, bu oyunların çoğunda çok puan
+  highWins: boolean
+  winnersCount?: number
+  note?: string
+  batakVariant?: BatakVariant
+  // Serbest skorda oyunun kullanıcının yazdığı adı
+  gameName?: string
+}
+
+export type GameSettings = CezaliGameSettings | SayiliOkeySettings | OkeyYuzbirSettings | ScoreGameSettings
 
 export const DEFAULT_SETTINGS: CezaliGameSettings = {
   colorMultipliers: {

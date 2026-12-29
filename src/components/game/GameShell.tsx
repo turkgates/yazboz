@@ -12,6 +12,7 @@ import type { GameRecorder } from '@/hooks/useGameRecorder'
 import { useLandscapeBoard } from '@/hooks/useLandscapeBoard'
 import { getLeaders, type BoardCell } from '@/lib/boardCells'
 import { toRulesKey } from '@/lib/gameRules'
+import { getScoreSettings, getTarget, isGameComplete, isHighWins } from '@/lib/gameTypes'
 import { readStoredUser } from '@/lib/supabase'
 import type { Game, Round } from '@/types'
 
@@ -75,7 +76,7 @@ export function GameShell({
 
   const isOwner = readStoredUser()?.id === game.user_id
   const isFinished = game.status === 'finished'
-  const allPlayed = plannedRounds !== undefined && rounds.length >= plannedRounds
+  const allPlayed = isGameComplete(game, rounds)
   const canAdd = isOwner && !isFinished && !allPlayed && !!onAddRound
   const rulesKey = toRulesKey(game.game_type)
   const reopens = (round: Round) => (deleteReopens ? deleteReopens(round) : isFinished)
@@ -86,7 +87,7 @@ export function GameShell({
     cells: cells(round),
     onTap: isOwner ? () => setActionRound(round) : undefined,
   }))
-  const leaders = rounds.length > 0 ? getLeaders(totalValues) : columns.map(() => false)
+  const leaders = rounds.length > 0 ? getLeaders(totalValues, isHighWins(game)) : columns.map(() => false)
 
   const primary = isFinished
     ? { label: 'Sonucu gör', short: 'Sonuç', tone: 'gold' as const, onClick: recorder.openResult }
@@ -97,6 +98,9 @@ export function GameShell({
         : canAdd
           ? { label: `${nextNumber}. eli gir`, short: '+ El gir', tone: 'accent' as const, onClick: onAddRound! }
           : null
+
+  // Bitişi belli olmayan oyunda bitirme düğmesi hep elin altında durur
+  const canFinishAnytime = canAdd && rounds.length > 0 && getScoreSettings(game)?.ending === 'manual'
 
   const progress = isFinished
     ? 'Oyun bitti'
@@ -159,16 +163,28 @@ export function GameShell({
             <div className="shrink-0 px-4 pt-3 pb-safe space-y-3 bg-surface">
               {helper}
               {primary && (
-                <button
-                  type="button"
-                  onClick={primary.onClick}
-                  className={`w-full h-14 rounded-2xl text-lg font-semibold flex items-center justify-center gap-2 ${
-                    primary.tone === 'gold' ? 'bg-gold text-tile-ink' : 'bg-accent active:bg-accent-hover text-white'
-                  }`}
-                >
-                  {primary.tone === 'gold' && <Trophy size={20} />}
-                  {primary.label}
-                </button>
+                <div className="flex gap-2">
+                  {canFinishAnytime && (
+                    <button
+                      type="button"
+                      onClick={() => setPanel('finish')}
+                      className="h-14 px-5 rounded-2xl bg-raised active:bg-line text-white font-semibold flex items-center gap-2"
+                    >
+                      <Flag size={18} />
+                      Bitir
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={primary.onClick}
+                    className={`flex-1 h-14 rounded-2xl text-lg font-semibold flex items-center justify-center gap-2 ${
+                      primary.tone === 'gold' ? 'bg-gold text-tile-ink' : 'bg-accent active:bg-accent-hover text-white'
+                    }`}
+                  >
+                    {primary.tone === 'gold' && <Trophy size={20} />}
+                    {primary.label}
+                  </button>
+                </div>
               )}
             </div>
           ) : (
@@ -217,14 +233,14 @@ export function GameShell({
                   <SheetAction
                     icon={<Settings size={20} />}
                     label="Oyun ayarları"
-                    detail="Ad, el sayısı, oyuncu isimleri"
+                    detail={`Ad, ${getTarget(game) ? 'hedef puan' : 'el sayısı'}, oyuncu isimleri`}
                     onClick={() => setPanel('settings')}
                   />
                   {rounds.length > 0 && (
                     <SheetAction
                       icon={<Flag size={20} />}
                       label="Oyunu şimdi bitir"
-                      detail="Kalan eller oynanmaz"
+                      detail={plannedRounds !== undefined ? 'Kalan eller oynanmaz' : undefined}
                       onClick={() => setPanel('finish')}
                     />
                   )}

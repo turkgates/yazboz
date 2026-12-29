@@ -50,7 +50,10 @@ function getAvatarMeta(notification: AppNotification) {
     (data.merged_by_name as string) ??
     null
   const avatarUrl = (data.sender_avatar_url as string | null) ?? null
-  return { name, avatarUrl }
+  const userId = [data.sender_id, data.friend_id, data.requester_id, data.merged_by, data.actor_id].find(
+    (id): id is string => typeof id === 'string'
+  )
+  return { name, avatarUrl, userId }
 }
 
 export function NotificationBell() {
@@ -222,7 +225,7 @@ export function NotificationBell() {
               <p className="text-soft text-center py-10">Yeni bir şey yok</p>
             ) : (
               notifications.map((notification) => {
-                const { name, avatarUrl } = getAvatarMeta(notification)
+                const { name, avatarUrl, userId: senderId } = getAvatarMeta(notification)
                 const Icon = ICONS[notification.type] ?? Bell
                 const answer =
                   notification.type === 'friend_request'
@@ -239,7 +242,7 @@ export function NotificationBell() {
                     className="w-full px-4 py-3 flex gap-3 text-left border-b border-line/60 last:border-0 active:bg-raised"
                   >
                     {name ? (
-                      <PlayerAvatar name={name} avatarUrl={avatarUrl} size={48} />
+                      <PlayerAvatar name={name} userId={senderId} avatarUrl={avatarUrl} size={48} />
                     ) : (
                       <span className="w-12 h-12 rounded-full bg-raised text-soft flex items-center justify-center shrink-0">
                         <Icon size={22} />

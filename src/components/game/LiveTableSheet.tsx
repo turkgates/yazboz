@@ -106,7 +106,12 @@ export function LiveTableSheet({ game, onClose }: { game: Game; onClose: () => v
                     key={participant.id}
                     className="flex items-center gap-4"
                   >
-                    <PlayerAvatar name={name} avatarUrl={participant.profile?.avatar_url} size={56} />
+                    <PlayerAvatar
+                      name={name}
+                      userId={participant.user_id}
+                      avatarUrl={participant.profile?.avatar_url}
+                      size={56}
+                    />
                     <div className="flex-1 min-w-0">
                       <p className="text-white font-medium truncate">{name}</p>
                       <p className="text-muted text-sm truncate">

@@ -1,9 +1,12 @@
 import { useState } from 'react'
 import { AVATAR_TONES, PERSON_ICON } from '@/lib/avatars'
+import { useFriendAvatarsStore } from '@/stores/friendAvatarsStore'
 
 interface PlayerAvatarProps {
   name: string
   avatarUrl?: string | null
+  // Verilirse, bu kişi için kendi seçtiğim görsel profil görselinin önüne geçer
+  userId?: string
   size?: number
   // Aynı oyundaki oyuncular birbirinden ayrılsın diye sıra numarası verilir
   tone?: number
@@ -17,10 +20,12 @@ function toneFromName(name: string) {
   return hash
 }
 
-export function PlayerAvatar({ name, avatarUrl, size = 40, tone, onClick, className = '' }: PlayerAvatarProps) {
+export function PlayerAvatar({ name, avatarUrl, userId, size = 40, tone, onClick, className = '' }: PlayerAvatarProps) {
   // Silinmiş ya da internetsizken açılmayan fotoğrafın yerine kişi simgesi durur
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null)
-  const image = avatarUrl && avatarUrl !== brokenUrl ? avatarUrl : null
+  const chosen = useFriendAvatarsStore((s) => (userId ? s.avatars[userId] : undefined))
+  const url = chosen ?? avatarUrl
+  const image = url && url !== brokenUrl ? url : null
 
   const picture = image ? (
     <img

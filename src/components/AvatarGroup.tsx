@@ -3,6 +3,7 @@ import { PlayerAvatar } from '@/components/PlayerAvatar'
 export interface Face {
   name: string
   avatarUrl?: string | null
+  userId?: string
   tone?: number
 }
 

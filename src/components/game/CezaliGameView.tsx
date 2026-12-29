@@ -60,7 +60,7 @@ export function CezaliGameView({ recorder, game }: { recorder: GameRecorder; gam
         })
       }
       rowLabel={(round) => <RoundColorLabel round={round} />}
-      totals={totals.map(totalCell)}
+      totals={totals.map((total) => totalCell(total))}
       totalValues={totals}
       plannedRounds={game.total_rounds}
       onAddRound={form.openNew}

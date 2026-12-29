@@ -6,6 +6,7 @@ import type { Game, Round, SavedPlayer } from '@/types'
 import { Pencil } from 'lucide-react'
 import { PlayerAvatar } from '@/components/PlayerAvatar'
 import { PlayerFormModal } from '@/components/players/PlayerFormModal'
+import { FriendPortrait } from '@/components/friends/FriendPortrait'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { PlayerStats } from '@/components/PlayerStats'
 
@@ -142,7 +143,13 @@ function PlayerProfilePage() {
       <div className="flex-1 px-4 pt-2 max-w-lg mx-auto w-full flex flex-col gap-6">
         <section className="flex flex-col items-center text-center">
           {isLinkedFriend ? (
-            <PlayerAvatar name={player.name} avatarUrl={player.avatar_url} size={128} />
+            <FriendPortrait
+              userId={player.user_id}
+              friendId={player.linked_user_id!}
+              name={player.name}
+              avatarUrl={player.avatar_url}
+              size={128}
+            />
           ) : (
             <button
               type="button"

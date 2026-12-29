@@ -197,6 +197,7 @@ function FriendsPage() {
                 <div className="flex items-center gap-4">
                   <PlayerAvatar
                     name={req.sender_profile?.display_name ?? '?'}
+                    userId={req.sender_id}
                     avatarUrl={req.sender_profile?.avatar_url}
                     size={64}
                   />
@@ -236,6 +237,7 @@ function FriendsPage() {
               >
                 <PlayerAvatar
                   name={req.requester_profile?.display_name ?? '?'}
+                  userId={req.requester_id}
                   avatarUrl={req.requester_profile?.avatar_url}
                   size={64}
                 />
@@ -272,6 +274,7 @@ function FriendsPage() {
                     >
                       <PlayerAvatar
                         name={friend.friend_profile?.display_name ?? '?'}
+                        userId={friend.friend_id}
                         avatarUrl={friend.friend_profile?.avatar_url}
                         size={60}
                       />

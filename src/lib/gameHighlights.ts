@@ -1,5 +1,6 @@
 import type { Game, Round } from '@/types'
-import { getEntities, getTeams, isEsliGame, isSayiliGame } from '@/lib/gameTypes'
+import { getEntities, getTeams, isEsliGame, isHighWins, isSayiliGame, isScoreGameType } from '@/lib/gameTypes'
+import { getSpecialCounts } from '@/lib/scoreGameStats'
 import { getBankoHistory } from '@/lib/bankoluUtils'
 import { getRoundEntityScore, isOkeyBurn, isRoundWinner, threwOkey } from '@/lib/statsUtils'
 
@@ -27,7 +28,30 @@ export function getGameHighlights(game: Game, rounds: Round[]): Highlight[] {
     const player = teams[entities.indexOf(entity)]?.[0] ?? entity
     return played.filter((round) => isRoundWinner(game, round, player)).length
   })
-  if (finisher) highlights.push({ label: 'En çok biten', value: `${finisher.names}, ${finisher.count} el` })
+  const isScoreGame = isScoreGameType(game.game_type)
+  if (finisher) {
+    highlights.push({
+      label: isScoreGame ? 'En çok el kazanan' : 'En çok biten',
+      value: `${finisher.names}, ${finisher.count} el`,
+    })
+  }
+
+  if (isScoreGame) {
+    for (const special of getSpecialCounts(game)) {
+      const top = getTop(entities, (entity) => played.reduce((sum, round) => sum + special.count(round, entity), 0))
+      if (top) highlights.push({ label: special.topLabel, value: `${top.names}, ${top.count} ${special.unit}` })
+    }
+    const biggest = getTop(entities, (entity) =>
+      Math.max(0, ...played.map((round) => getRoundEntityScore(game, round, entity)))
+    )
+    if (biggest) {
+      highlights.push({
+        label: isHighWins(game) ? 'En iyi el' : 'En ağır el',
+        value: `${biggest.names}, ${biggest.count}`,
+      })
+    }
+    return highlights.slice(0, 4)
+  }
 
   if (!isSayiliGame(game)) {
     const thrower = getTop(game.players, (p) => played.filter((r) => threwOkey(game, r, p)).length)

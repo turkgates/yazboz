@@ -10,6 +10,7 @@ import { fetchPlayerSuggestionsWithSocial } from '@/lib/socialSupabase'
 interface Candidate {
   name: string
   avatarUrl?: string | null
+  userId?: string
   detail?: string
 }
 
@@ -47,6 +48,7 @@ export function PlayerPickerSheet({
         results.map((r) => ({
           name: r.name,
           avatarUrl: r.avatarUrl,
+          userId: r.linkedUserId,
           detail: r.isSelf ? 'Sen' : r.isFriend ? 'Arkadaşın' : r.groupName,
         }))
       )
@@ -116,7 +118,12 @@ export function PlayerPickerSheet({
                 onClick={() => pick(candidate.name)}
                 className="min-w-0 flex flex-col items-center gap-1.5"
               >
-                <PlayerAvatar name={candidate.name} avatarUrl={candidate.avatarUrl} size={68} />
+                <PlayerAvatar
+                  name={candidate.name}
+                  userId={candidate.userId}
+                  avatarUrl={candidate.avatarUrl}
+                  size={68}
+                />
                 <span className="max-w-full text-white text-sm font-medium truncate">{candidate.name}</span>
                 {candidate.detail && (
                   <span className="max-w-full -mt-1.5 text-muted text-xs truncate">{candidate.detail}</span>

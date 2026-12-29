@@ -38,9 +38,9 @@ export function Sheet({
         exit={{ y: '100%' }}
         transition={{ type: 'spring', damping: 34, stiffness: 360 }}
         onClick={(e) => e.stopPropagation()}
-        className={`relative w-full max-w-lg bg-surface overflow-hidden flex flex-col ${
+        className={`relative w-full max-w-lg bg-surface overflow-hidden flex flex-col text-left ${
           full
-            ? 'h-[calc(100dvh-env(safe-area-inset-top)-0.5rem)] rounded-t-3xl wide:h-dvh wide:max-w-none wide:rounded-none wide:px-[env(safe-area-inset-left)]'
+            ? 'h-[calc(var(--app-height)-env(safe-area-inset-top)-0.5rem)] rounded-t-3xl wide:h-(--app-height) wide:max-w-none wide:rounded-none wide:px-[env(safe-area-inset-left)]'
             : 'max-h-[92dvh] rounded-t-3xl'
         }`}
       >

@@ -17,7 +17,7 @@ import {
   type GroupRecord,
 } from '@/lib/groupStatsUtils'
 import { formatDistanceToNow } from '@/lib/dateUtils'
-import { matchesGameFilter, type GameFilterKey } from '@/lib/gameTypes'
+import { getGameFamily, listGameFamilies, matchesGameFilter, type GameFilterKey } from '@/lib/gameTypes'
 import type { Friend, Game, Group, GroupMember, Round } from '@/types'
 import { Segmented } from '@/components/ui/Segmented'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -40,7 +40,8 @@ export const Route = createFileRoute('/group/$groupId')({
 })
 
 type Tab = 'ranking' | 'records' | 'games' | 'members'
-type TypeFilter = GameFilterKey | 'all'
+// Okeyin türü ya da başka bir oyunun anahtarı
+type TypeFilter = string
 
 const TABS: { value: Tab; label: string }[] = [
   { value: 'ranking', label: 'Sıralama' },
@@ -133,14 +134,21 @@ function GroupDetailPage() {
   )
 
   const availableTypes = useMemo(
-    () => TYPE_FILTERS.filter((t) => games.some((g) => matchesGameFilter(g, [t.key]))),
+    () => [
+      ...TYPE_FILTERS.filter((t) => games.some((g) => matchesGameFilter(g, [t.key]))),
+      ...listGameFamilies(games).filter((family) => family.key !== 'okey'),
+    ],
     [games]
   )
 
-  const filteredGames = useMemo(
-    () => (typeFilter === 'all' ? games : games.filter((g) => matchesGameFilter(g, [typeFilter]))),
-    [games, typeFilter]
-  )
+  const filteredGames = useMemo(() => {
+    if (typeFilter === 'all') return games
+    const okeyType = TYPE_FILTERS.find((t) => t.key === typeFilter)
+    return games.filter((g) =>
+      okeyType ? matchesGameFilter(g, [okeyType.key]) : getGameFamily(g).key === typeFilter
+    )
+  }, [games, typeFilter])
+  const hasOkey = filteredGames.some((g) => getGameFamily(g).key === 'okey')
 
   const stats = useMemo(
     () => computeGroupStats(memberInputs, filteredGames, roundsByGame),
@@ -275,7 +283,7 @@ function GroupDetailPage() {
 
           {tab !== 'members' && availableTypes.length > 1 && (
             <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4">
-              {[{ key: 'all' as TypeFilter, label: 'Tümü' }, ...availableTypes].map(({ key, label }) => (
+              {[{ key: 'all', label: 'Tümü' }, ...availableTypes].map(({ key, label }) => (
                 <button
                   key={key}
                   type="button"
@@ -316,11 +324,15 @@ function GroupDetailPage() {
                     }
                   })}
                 />
-                <div className="grid grid-cols-4 bg-surface rounded-3xl py-4">
+                <div className={`grid ${hasOkey ? 'grid-cols-4' : 'grid-cols-2'} bg-surface rounded-3xl py-4`}>
                   <SummaryTile label="Oyun" value={stats.games} />
                   <SummaryTile label="El" value={stats.rounds} />
-                  <SummaryTile label="Okey" value={stats.okeyThrows} />
-                  <SummaryTile label="Yakma" value={stats.okeyBurns} />
+                  {hasOkey && (
+                    <>
+                      <SummaryTile label="Okey" value={stats.okeyThrows} />
+                      <SummaryTile label="Yakma" value={stats.okeyBurns} />
+                    </>
+                  )}
                 </div>
               </>
             ) : (
@@ -394,6 +406,7 @@ function GroupDetailPage() {
                     >
                       <PlayerAvatar
                         name={member.profiles?.display_name ?? '?'}
+                        userId={member.user_id}
                         avatarUrl={member.profiles?.avatar_url}
                         size={56}
                       />
